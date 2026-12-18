@@ -1,0 +1,525 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Multilingual PDF Invoice Extractor</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: "Source Sans Pro", system-ui, -apple-system, sans-serif; background: #0e1117; color: #fafafa; margin: 0; padding: 1.5rem; overflow-x: hidden; }
+    .container { width: 100%; max-width: 1240px; margin: 0 auto; }
+    h1 { font-size: 1.9rem; margin-bottom: 0.25rem; }
+    p.sub { color: #a3a8b8; margin-top: 0; margin-bottom: 1.25rem; font-size: 0.94rem; }
+    .tabs { display: flex; gap: 1.5rem; border-bottom: 1px solid #262730; margin-bottom: 1.5rem; flex-wrap: wrap; }
+    .tab-btn { background: none; border: none; border-bottom: 3px solid transparent; color: #a3a8b8; font-size: 0.98rem; font-weight: 600; padding: 0.65rem 0.25rem; cursor: pointer; }
+    .tab-btn:hover { color: #ff4b4b; }
+    .tab-btn.active { color: #ff4b4b; border-bottom-color: #ff4b4b; }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+    .st-upload-box { background: #262730; border: 1px dashed #4a4d5e; border-radius: 8px; padding: 1.4rem; display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+    .st-upload-box.dragover { border-color: #ff4b4b; background: #2f313d; }
+    .st-browse-lbl { background: #0e1117; color: #fafafa; border: 1px solid #4a4d5e; padding: 0.55rem 1rem; border-radius: 6px; font-weight: 600; cursor: pointer; white-space: nowrap; display: inline-block; }
+    .st-browse-lbl:hover { border-color: #ff4b4b; color: #ff4b4b; }
+    .file-list { margin-top: 0.85rem; display: flex; flex-direction: column; gap: 0.45rem; }
+    .file-row { background: #1a1c24; border: 1px solid #2e313d; border-radius: 6px; padding: 0.55rem 0.9rem; display: flex; justify-content: space-between; align-items: center; font-size: 0.9rem; }
+    .file-meta { color: #a3a8b8; font-size: 0.8rem; margin-left: 0.6rem; }
+    .rm-btn { background: rgba(255,75,75,0.15); color: #ff6b6b; border: 1px solid rgba(255,75,75,0.4); border-radius: 4px; cursor: pointer; font-weight: 600; font-size: 0.8rem; padding: 0.2rem 0.55rem; }
+    .rm-btn:hover { background: #ff4b4b; color: #fff; }
+    .btn-primary { background: #ff4b4b; color: #fff; border: none; padding: 0.65rem 1.25rem; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 0.95rem; }
+    .btn-primary:hover { background: #e03e3e; }
+    .btn-sec { background: #262730; color: #fafafa; border: 1px solid #4a4d5e; padding: 0.5rem 0.9rem; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 0.88rem; }
+    .btn-sec:hover { border-color: #38bdf8; color: #38bdf8; }
+    .btn-blue { background: #2563eb; color: #fff; border: none; padding: 0.5rem 0.95rem; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 0.88rem; }
+    .btn-blue:hover { background: #1d4ed8; }
+    .btn-danger { background: rgba(255,75,75,0.15); color: #ff6b6b; border: 1px solid #ff4b4b; padding: 0.45rem 0.85rem; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 0.84rem; }
+    .btn-danger:hover { background: #ff4b4b; color: #fff; }
+    .btn-del-sm { background: transparent; color: #ff6b6b; border: 1px solid #4a4d5e; padding: 0.25rem 0.55rem; border-radius: 4px; cursor: pointer; font-size: 0.8rem; }
+    .btn-del-sm:hover { background: #ff4b4b; color: #fff; border-color: #ff4b4b; }
+    .kpi-row { display: flex; gap: 1rem; flex-wrap: wrap; margin: 1.25rem 0; }
+    .kpi-card { background: #1a1c24; border: 1px solid #2e313d; border-radius: 8px; padding: 1rem 1.35rem; min-width: 190px; }
+    .kpi-label { color: #a3a8b8; font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.04em; }
+    .kpi-val { font-size: 1.65rem; font-weight: 700; color: #21c354; margin-top: 0.2rem; }
+    .section-box { margin-top: 1.75rem; }
+    h2 { font-size: 1.2rem; margin-bottom: 0.4rem; }
+    .table-wrap { width: 100%; max-width: 100%; overflow-x: auto; border: 1px solid #262730; border-radius: 8px; margin-top: 0.65rem; background: #1a1c24; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; white-space: nowrap; }
+    th, td { text-align: left; padding: 0.65rem 0.85rem; border-bottom: 1px solid #262730; border-right: 1px solid #262730; }
+    th { color: #a3a8b8; background: #262730; font-weight: 600; position: sticky; top: 0; }
+    tr:hover td { background: #222530; }
+    .badge { background: rgba(9, 171, 59, 0.2); color: #21c354; padding: 0.2rem 0.55rem; border-radius: 999px; font-weight: 600; font-size: 0.82rem; }
+    .badge-low { background: rgba(255, 171, 0, 0.2); color: #ffab00; }
+    .btn-dl { color: #38bdf8; text-decoration: none; font-weight: 600; }
+    .btn-dl:hover { text-decoration: underline; }
+    .error { background: rgba(255, 75, 75, 0.15); border: 1px solid #ff4b4b; color: #ff8b8b; padding: 0.85rem; border-radius: 6px; margin-bottom: 1rem; }
+    .filter-bar { display: flex; gap: 0.65rem; align-items: center; margin-bottom: 0.75rem; flex-wrap: wrap; justify-content: space-between; }
+    .filter-left { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
+    .filter-bar input[type="text"] { background: #262730; color: #fafafa; border: 1px solid #4a4d5e; padding: 0.5rem 0.75rem; border-radius: 6px; width: 260px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>PDF Invoice Extractor</h1>
+    <p class="sub">Batch upload, individual &amp; combined accuracy scoring, and history management (Django + Jinja2)</p>
+
+    {% if error_msg %}
+      <div class="error">{{ error_msg }}</div>
+    {% endif %}
+
+    <div class="tabs">
+      <button type="button" class="tab-btn active" onclick="switchTab('tab-upload', this)">1. Upload &amp; Extract</button>
+      <button type="button" class="tab-btn" onclick="switchTab('tab-history', this)">2. History &amp; Random Selection ({{ history_items|length }})</button>
+      <button type="button" class="tab-btn" onclick="switchTab('tab-master', this)">3. Master Excel Preview</button>
+      <button type="button" class="tab-btn" onclick="switchTab('tab-batches', this)">4. Batch Archives ({{ batch_archives|length }})</button>
+    </div>
+
+    <div id="tab-upload" class="tab-panel active">
+      <input type="file" id="pickerInput" accept=".pdf,application/pdf" multiple style="position:fixed; left:-9999px;" />
+
+      <form id="uploadForm" method="post" enctype="multipart/form-data">
+        <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}" />
+        <input type="file" id="submitInput" name="pdf_files" accept=".pdf,application/pdf" multiple style="position:fixed; left:-9999px;" />
+
+        <div class="st-upload-box" id="dropZone">
+          <div style="display:flex; align-items:center; gap:1rem;">
+            <div style="font-size:1.8rem; color:#a3a8b8;">&#9729;</div>
+            <div>
+              <div style="font-weight:600;">Drag &amp; drop one or multiple PDF invoices here</div>
+              <div style="color:#a3a8b8; font-size:0.85rem;">Or click <strong>Browse files</strong> (click repeatedly to add from different folders, and remove any mistaken file below)</div>
+            </div>
+          </div>
+          <label for="pickerInput" class="st-browse-lbl">Browse files</label>
+        </div>
+
+        <div id="fileList" class="file-list"></div>
+
+        <div style="margin-top:1rem; display:flex; gap:0.6rem; align-items:center;">
+          <button type="submit" class="btn-primary" id="submitBtn">Extract &amp; Save to Excel (0 files)</button>
+          <button type="button" class="btn-sec" id="clearBtn">Clear All</button>
+        </div>
+      </form>
+
+      {% if batch_results %}
+      <div class="section-box">
+        <h2>Batch Accuracy Summary</h2>
+        {% if latest_batch_file %}
+        <div style="background:rgba(33,195,84,0.12);border:1px solid #21c354;color:#d1fae5;padding:0.75rem 1rem;border-radius:6px;margin-bottom:1rem;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;">
+          <span>Auto-saved Excel with timestamp: <strong>{{ latest_batch_file }}</strong> (stored in <code>output/batches/</code>)</span>
+          <a class="btn-dl" href="{{ url('download_file', args=[latest_batch_file]) }}">&#11015; Download Batch Excel</a>
+        </div>
+        {% endif %}
+        <div class="kpi-row">
+          <div class="kpi-card">
+            <div class="kpi-label">Files Processed</div>
+            <div class="kpi-val" style="color:#38bdf8;">{{ batch_results|length }}</div>
+          </div>
+          {% if batch_results|length > 1 %}
+          <div class="kpi-card">
+            <div class="kpi-label">Combined Batch Accuracy</div>
+            <div class="kpi-val">{{ batch_combined_accuracy }}%</div>
+          </div>
+          {% endif %}
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>PDF File</th>
+                <th>Invoice Type</th>
+                <th>Language</th>
+                <th>Invoice No</th>
+                <th>Total Amount</th>
+                <th>Individual Accuracy</th>
+                <th>Excel</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in batch_results %}
+              <tr>
+                <td>{{ row.file_name }}</td>
+                <td>{{ row.invoice_type }}</td>
+                <td>{{ row.language }}</td>
+                <td>{{ row.invoice_no }}</td>
+                <td>{{ row.total_amount }}</td>
+                <td><span class="badge {% if row.accuracy < 50 %}badge-low{% endif %}">{{ row.accuracy }}%</span></td>
+                <td><a class="btn-dl" href="{{ url('download_file', args=[row.excel_file]) }}">Download .xlsx</a></td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {% endif %}
+
+      {% if detailed_rows %}
+      <div class="section-box">
+        <h2>Extracted Data Table (All Fields &amp; TEXT_LINE Columns)</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                {% for col in detailed_columns %}
+                  <th>{{ col }}</th>
+                {% endfor %}
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in detailed_rows %}
+              <tr>
+                {% for col in detailed_columns %}
+                  <td>{{ row[col] if row[col] not in (None, "", "nan", "NaN", "None") else "-" }}</td>
+                {% endfor %}
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {% endif %}
+    </div>
+
+    <div id="tab-history" class="tab-panel">
+      {% if history_items %}
+      <h2>Extraction History &amp; Random File Comparison</h2>
+      <p class="sub">Select any random combination of files from current or past runs to see their individual and combined accuracy, inspect their extracted rows, download them together in one Excel file, or delete history items.</p>
+
+      <div class="kpi-row">
+        <div class="kpi-card">
+          <div class="kpi-label">Selected Files</div>
+          <div class="kpi-val" style="color:#38bdf8;" id="selCountVal">0</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Combined Accuracy (Selected)</div>
+          <div class="kpi-val" id="selCombinedAccVal">0.0%</div>
+        </div>
+      </div>
+
+      <form id="selected-export-form" method="post" action="{{ url('download_selected_excel') }}" style="display:none;">
+        <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}" />
+      </form>
+
+      <div class="filter-bar">
+        <div class="filter-left">
+          <input type="text" id="searchBox" placeholder="Search filename, type, or language..." />
+          <button type="button" class="btn-sec" id="btnCheckAll">Select All</button>
+          <button type="button" class="btn-sec" id="btnUncheckAll">Unselect All</button>
+          <button type="submit" form="selected-export-form" class="btn-blue">Download Selected (.xlsx)</button>
+        </div>
+
+        <form method="post" action="{{ url('clear_all_history') }}" onsubmit="return confirm('Delete ALL saved history and Excel files?');">
+          <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}" />
+          <button type="submit" class="btn-danger">Clear All History</button>
+        </form>
+      </div>
+
+      <div class="table-wrap">
+        <table id="historyTable">
+          <thead>
+            <tr>
+              <th>Select</th>
+              <th>PDF File</th>
+              <th>Invoice Type</th>
+              <th>Language</th>
+              <th>Invoice No</th>
+              <th>Total Amount</th>
+              <th>Accuracy</th>
+              <th>Download</th>
+              <th>Manage</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in history_items %}
+            <tr data-file="{{ row.file_name }}" data-acc="{{ row.accuracy }}">
+              <td>
+                <input type="checkbox" class="row-chk" name="selected_files" value="{{ row.stem }}" data-file="{{ row.file_name }}" form="selected-export-form" checked />
+              </td>
+              <td>{{ row.file_name }}</td>
+              <td>{{ row.invoice_type }}</td>
+              <td>{{ row.language }}</td>
+              <td>{{ row.invoice_no }}</td>
+              <td>{{ row.total_amount }}</td>
+              <td><span class="badge {% if row.accuracy < 50 %}badge-low{% endif %}">{{ row.accuracy }}%</span></td>
+              <td>
+                {% if row.excel_file %}
+                  <a class="btn-dl" href="{{ url('download_file', args=[row.excel_file]) }}">Download .xlsx</a>
+                {% else %}—{% endif %}
+              </td>
+              <td>
+                <form method="post" action="{{ url('delete_history_item', args=[row.stem]) }}" style="margin:0;" onsubmit="return confirm('Delete {{ row.file_name }} from history?');">
+                  <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}" />
+                  <button type="submit" class="btn-del-sm">Delete</button>
+                </form>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      {% if master_rows %}
+      <div class="section-box">
+        <h2>Selected History Files — Full Extracted Fields &amp; TEXT_LINE Table</h2>
+        <div class="table-wrap">
+          <table id="filteredHistoryDataTable">
+            <thead>
+              <tr>
+                {% for col in master_columns %}
+                  <th>{{ col }}</th>
+                {% endfor %}
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in master_rows %}
+              <tr data-file="{{ row.get('PDF_File', '') }}">
+                {% for col in master_columns %}
+                  <td>{{ row[col] if row[col] not in (None, "", "nan", "NaN", "None") else "-" }}</td>
+                {% endfor %}
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {% endif %}
+      {% else %}
+        <p class="sub">History is empty. Upload PDF invoices in Tab 1 to begin.</p>
+      {% endif %}
+    </div>
+
+    <div id="tab-master" class="tab-panel">
+      {% if master_rows %}
+      <h2>Master Excel File (extracted_invoices.xlsx)</h2>
+      <p style="margin-bottom:0.75rem;">
+        <a class="btn-dl" href="{{ url('download_file', args=['extracted_invoices.xlsx']) }}">&#11015; Download Master Excel (extracted_invoices.xlsx)</a>
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              {% for col in master_columns %}
+                <th>{{ col }}</th>
+              {% endfor %}
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in master_rows %}
+            <tr>
+              {% for col in master_columns %}
+                <td>{{ row[col] if row[col] not in (None, "", "nan", "NaN", "None") else "-" }}</td>
+              {% endfor %}
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+        <p class="sub">No master Excel file generated yet.</p>
+      {% endif %}
+    </div>
+
+    <div id="tab-batches" class="tab-panel">
+      {% if batch_archives %}
+      <h2>Batch Archives (Auto-Saved Uploads)</h2>
+      <p class="sub">Every upload session (1, 2, or multiple PDFs) is automatically stored as a timestamped Excel file inside <code>output/batches/</code>.</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Batch File</th>
+              <th>Date &amp; Time</th>
+              <th>Invoices Count</th>
+              <th>Size</th>
+              <th>Download</th>
+              <th>Manage</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for b in batch_archives %}
+            <tr>
+              <td>{{ b.file_name }}</td>
+              <td>{{ b.created_at }}</td>
+              <td>{{ b.invoice_count }}</td>
+              <td>{{ b.size_kb }} KB</td>
+              <td><a class="btn-dl" href="{{ url('download_file', args=[b.file_name]) }}">Download .xlsx</a></td>
+              <td>
+                <form method="post" action="{{ url('delete_batch_file', args=[b.file_name]) }}" style="margin:0;" onsubmit="return confirm('Delete batch file {{ b.file_name }}?');">
+                  <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}" />
+                  <button type="submit" class="btn-del-sm">Delete</button>
+                </form>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+        <p class="sub">No batch archives saved yet. Upload PDF invoices in Tab 1 to create one automatically.</p>
+      {% endif %}
+    </div>
+  </div>
+
+  <script>
+    function switchTab(tabId, btnEl) {
+      document.querySelectorAll(".tab-btn").forEach(function(b) { b.classList.remove("active"); });
+      document.querySelectorAll(".tab-panel").forEach(function(p) { p.classList.remove("active"); });
+      btnEl.classList.add("active");
+      document.getElementById(tabId).classList.add("active");
+    }
+
+    var queuedFiles = [];
+    var pickerInput = document.getElementById("pickerInput");
+    var submitInput = document.getElementById("submitInput");
+    var uploadForm = document.getElementById("uploadForm");
+    var dropZone = document.getElementById("dropZone");
+    var fileListEl = document.getElementById("fileList");
+    var submitBtn = document.getElementById("submitBtn");
+    var clearBtn = document.getElementById("clearBtn");
+
+    function renderFileList() {
+      fileListEl.innerHTML = "";
+      queuedFiles.forEach(function(f, idx) {
+        var kb = (f.size / 1024).toFixed(1);
+        var row = document.createElement("div");
+        row.className = "file-row";
+        row.innerHTML =
+          "<div><strong>&#128196; " + f.name + "</strong> <span class='file-meta'>" + kb + " KB</span></div>" +
+          "<button type='button' class='rm-btn' data-idx='" + idx + "'>Remove</button>";
+        fileListEl.appendChild(row);
+      });
+      submitBtn.textContent = "Extract & Save to Excel (" + queuedFiles.length + " file" + (queuedFiles.length === 1 ? "" : "s") + ")";
+    }
+
+    function addFiles(files) {
+      if (!files) return;
+      for (var i = 0; i < files.length; i++) {
+        var f = files[i];
+        if (!f.name.toLowerCase().endsWith(".pdf")) continue;
+        var dup = queuedFiles.some(function(q) { return q.name === f.name && q.size === f.size; });
+        if (!dup) queuedFiles.push(f);
+      }
+      renderFileList();
+    }
+
+    pickerInput.addEventListener("click", function() {
+      this.value = "";
+    });
+
+    pickerInput.addEventListener("change", function(e) {
+      addFiles(e.target.files);
+    });
+
+    ["dragenter", "dragover"].forEach(function(evtName) {
+      window.addEventListener(evtName, function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        dropZone.classList.add("dragover");
+      });
+    });
+
+    ["dragleave", "drop"].forEach(function(evtName) {
+      window.addEventListener(evtName, function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (evtName === "drop" || e.relatedTarget === null) {
+          dropZone.classList.remove("dragover");
+        }
+      });
+    });
+
+    window.addEventListener("drop", function(e) {
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+        addFiles(e.dataTransfer.files);
+      }
+    });
+
+    fileListEl.addEventListener("click", function(e) {
+      if (e.target.classList.contains("rm-btn")) {
+        var idx = parseInt(e.target.getAttribute("data-idx"), 10);
+        queuedFiles.splice(idx, 1);
+        renderFileList();
+      }
+    });
+
+    clearBtn.addEventListener("click", function() {
+      queuedFiles.length = 0;
+      renderFileList();
+    });
+
+    uploadForm.addEventListener("submit", function(e) {
+      if (queuedFiles.length === 0) {
+        e.preventDefault();
+        alert("Please select or drag at least one PDF file first.");
+        return;
+      }
+      var dt = new DataTransfer();
+      queuedFiles.forEach(function(f) { dt.items.add(f); });
+      submitInput.files = dt.files;
+    });
+
+    var searchBox = document.getElementById("searchBox");
+    var selCountVal = document.getElementById("selCountVal");
+    var selCombinedAccVal = document.getElementById("selCombinedAccVal");
+    var btnCheckAll = document.getElementById("btnCheckAll");
+    var btnUncheckAll = document.getElementById("btnUncheckAll");
+    var selectedExportForm = document.getElementById("selected-export-form");
+
+    function syncHistorySelection() {
+      var q = searchBox ? searchBox.value.toLowerCase() : "";
+      var selectedSet = new Set();
+      var sum = 0;
+      var count = 0;
+
+      document.querySelectorAll("#historyTable tbody tr").forEach(function(tr) {
+        var visible = tr.innerText.toLowerCase().indexOf(q) !== -1;
+        tr.style.display = visible ? "" : "none";
+        var chk = tr.querySelector(".row-chk");
+        if (visible && chk && chk.checked) {
+          selectedSet.add(chk.getAttribute("data-file"));
+          sum += parseFloat(tr.getAttribute("data-acc") || "0");
+          count += 1;
+        }
+      });
+
+      if (selCountVal) selCountVal.textContent = count;
+      if (selCombinedAccVal) {
+        selCombinedAccVal.textContent = count > 0 ? (sum / count).toFixed(1) + "%" : "0.0%";
+      }
+
+      document.querySelectorAll("#filteredHistoryDataTable tbody tr").forEach(function(tr) {
+        tr.style.display = selectedSet.has(tr.getAttribute("data-file")) ? "" : "none";
+      });
+    }
+
+    if (selectedExportForm) {
+      selectedExportForm.addEventListener("submit", function(e) {
+        var checkedCount = document.querySelectorAll("#historyTable tbody tr .row-chk:checked").length;
+        if (checkedCount === 0) {
+          e.preventDefault();
+          alert("Please select at least one invoice to download.");
+        }
+      });
+    }
+
+    if (searchBox) searchBox.addEventListener("input", syncHistorySelection);
+    if (btnCheckAll) {
+      btnCheckAll.addEventListener("click", function() {
+        document.querySelectorAll("#historyTable tbody tr").forEach(function(tr) {
+          if (tr.style.display !== "none") {
+            var chk = tr.querySelector(".row-chk");
+            if (chk) chk.checked = true;
+          }
+        });
+        syncHistorySelection();
+      });
+    }
+    if (btnUncheckAll) {
+      btnUncheckAll.addEventListener("click", function() {
+        document.querySelectorAll(".row-chk").forEach(function(chk) { chk.checked = false; });
+        syncHistorySelection();
+      });
+    }
+    document.querySelectorAll(".row-chk").forEach(function(chk) { chk.addEventListener("change", syncHistorySelection); });
+    syncHistorySelection();
+  </script>
+</body>
+</html>

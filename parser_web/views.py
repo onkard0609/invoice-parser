@@ -1,0 +1,325 @@
+﻿import io
+import os
+import json
+import tempfile
+from datetime import datetime
+import pandas as pd
+from django.shortcuts import render, redirect
+from django.http import FileResponse, Http404, HttpResponse
+from django.views.decorators.http import require_POST
+from app import parse_pdf
+
+OUTPUT_DIR = "output"
+BATCH_DIR = os.path.join(OUTPUT_DIR, "batches")
+
+
+def calculate_accuracy(structured: dict) -> float:
+    ignore_keys = {"PDF_File", "Blocks", "Detected_GSTINs", "Detected_Dates", "Invoice_Type", "Language", "Uploaded_At"}
+    clean_fields = 0
+    fallback_lines = 0
+
+    for k, v in structured.items():
+        if k in ignore_keys or v in (None, "", []):
+            continue
+        if k.startswith("TEXT_LINE"):
+            fallback_lines += 1
+        else:
+            clean_fields += 1
+
+    total_lines = clean_fields + fallback_lines
+    structure_score = (clean_fields / total_lines * 60.0) if total_lines > 0 else 0.0
+
+    checklist_hits = 0
+    keys_lower = [k.lower() for k in structured.keys()]
+    if any(any(w in k for w in ["invoice_no", "invoice no", "credit note", "bill no"]) for k in keys_lower):
+        checklist_hits += 1
+    if structured.get("Detected_Dates"):
+        checklist_hits += 1
+    if structured.get("Detected_GSTINs"):
+        checklist_hits += 1
+    if any(any(w in k for w in ["total", "amount", "payable"]) for k in keys_lower):
+        checklist_hits += 1
+
+    checklist_score = (checklist_hits / 4.0) * 40.0
+    return round(structure_score + checklist_score, 1)
+
+
+def ensure_pdf_file_first(df: pd.DataFrame, fallback_name: str = "") -> pd.DataFrame:
+    if "PDF_File" not in df.columns:
+        df.insert(0, "PDF_File", fallback_name)
+    else:
+        if fallback_name:
+            df["PDF_File"] = df["PDF_File"].replace("", fallback_name).fillna(fallback_name)
+        cols = ["PDF_File"] + [c for c in df.columns if c != "PDF_File"]
+        df = df[cols]
+    return df
+
+
+def rebuild_master_excel():
+    master_path = os.path.join(OUTPUT_DIR, "extracted_invoices.xlsx")
+    dfs = []
+    for fn in sorted(os.listdir(OUTPUT_DIR)):
+        if fn.endswith(".xlsx") and fn != "extracted_invoices.xlsx":
+            stem = os.path.splitext(fn)[0]
+            json_path = os.path.join(OUTPUT_DIR, stem + ".json")
+            pdf_name = stem + ".pdf"
+            if os.path.exists(json_path):
+                try:
+                    with open(json_path, "r", encoding="utf-8") as jf:
+                        pdf_name = json.load(jf).get("PDF_File", pdf_name)
+                except Exception:
+                    pass
+            try:
+                df_item = pd.read_excel(os.path.join(OUTPUT_DIR, fn)).fillna("-")
+                df_item = ensure_pdf_file_first(df_item, pdf_name)
+                dfs.append(df_item)
+            except Exception:
+                continue
+    if dfs:
+        merged = pd.concat(dfs, ignore_index=True).fillna("-")
+        merged = ensure_pdf_file_first(merged)
+        merged = merged.drop_duplicates(subset=["PDF_File"], keep="last")
+        merged.to_excel(master_path, index=False)
+    elif os.path.exists(master_path):
+        os.remove(master_path)
+
+
+def dashboard(request):
+    os.makedirs(OUTPUT_DIR, exist_ok=True)
+    os.makedirs(BATCH_DIR, exist_ok=True)
+    batch_results = []
+    batch_combined_accuracy = None
+    detailed_columns = []
+    detailed_rows = []
+    latest_batch_file = None
+    error_msg = None
+
+    if request.method == "POST" and request.FILES.getlist("pdf_files"):
+        uploaded_files = request.FILES.getlist("pdf_files")
+        combined_rows = []
+        now = datetime.now()
+        uploaded_at_str = now.strftime("%Y-%m-%d %H:%M:%S")
+        batch_stamp = now.strftime("%Y-%m-%d_%H-%M-%S")
+
+        for f in uploaded_files:
+            try:
+                with tempfile.TemporaryDirectory() as tmpdir:
+                    temp_path = os.path.join(tmpdir, f.name)
+                    with open(temp_path, "wb") as dest:
+                        for chunk in f.chunks():
+                            dest.write(chunk)
+
+                    structured, json_path, excel_path = parse_pdf(temp_path, outdir=OUTPUT_DIR)
+                    acc = calculate_accuracy(structured)
+
+                    # Add Uploaded_At timestamp to JSON
+                    structured["Uploaded_At"] = uploaded_at_str
+                    with open(json_path, "w", encoding="utf-8") as jf:
+                        json.dump(structured, jf, indent=2, ensure_ascii=False)
+
+                    # Add Uploaded_At timestamp to individual Excel
+                    df_single = pd.read_excel(excel_path).fillna("-")
+                    df_single = ensure_pdf_file_first(df_single, f.name)
+                    df_single["Uploaded_At"] = uploaded_at_str
+                    df_single.to_excel(excel_path, index=False)
+                    combined_rows.append(df_single)
+
+                    batch_results.append({
+                        "file_name": f.name,
+                        "invoice_type": structured.get("Invoice_Type", "Standard Invoice"),
+                        "language": structured.get("Language", "en"),
+                        "invoice_no": structured.get("Invoice_No", "—"),
+                        "total_amount": structured.get("Total_Amount", "—"),
+                        "accuracy": acc,
+                        "excel_file": os.path.basename(excel_path),
+                    })
+            except Exception as exc:
+                error_msg = f"Error processing {f.name}: {exc}"
+
+        if batch_results:
+            batch_combined_accuracy = round(
+                sum(r["accuracy"] for r in batch_results) / len(batch_results), 1
+            )
+
+        # Auto-save one timestamped Excel for this entire upload (1, 2, or many files)
+        if combined_rows:
+            batch_df = pd.concat(combined_rows, ignore_index=True).fillna("-")
+            batch_df = ensure_pdf_file_first(batch_df)
+            if "Blocks" in batch_df.columns:
+                batch_df = batch_df.drop(columns=["Blocks"])
+
+            latest_batch_file = f"batch_{batch_stamp}.xlsx"
+            batch_path = os.path.join(BATCH_DIR, latest_batch_file)
+            batch_df.to_excel(batch_path, index=False)
+
+            detailed_columns = list(batch_df.columns)
+            detailed_rows = batch_df.to_dict(orient="records")
+
+    # Always rebuild master Excel so PDF_File is guaranteed as column 1
+    rebuild_master_excel()
+
+    # Load ALL history records (sorted newest first)
+    history_items = []
+    json_files = sorted(
+        [fn for fn in os.listdir(OUTPUT_DIR) if fn.endswith(".json")],
+        key=lambda fn: os.path.getmtime(os.path.join(OUTPUT_DIR, fn)),
+        reverse=True,
+    )
+    for fn in json_files:
+        jpath = os.path.join(OUTPUT_DIR, fn)
+        stem = os.path.splitext(fn)[0]
+        try:
+            with open(jpath, "r", encoding="utf-8") as jf:
+                data = json.load(jf)
+            xlsx_name = stem + ".xlsx"
+            history_items.append({
+                "stem": stem,
+                "file_name": data.get("PDF_File", stem + ".pdf"),
+                "invoice_type": data.get("Invoice_Type", "Standard Invoice"),
+                "language": data.get("Language", "—"),
+                "invoice_no": data.get("Invoice_No", "—"),
+                "total_amount": data.get("Total_Amount", "—"),
+                "uploaded_at": data.get("Uploaded_At", "—"),
+                "accuracy": calculate_accuracy(data),
+                "excel_file": xlsx_name if os.path.exists(os.path.join(OUTPUT_DIR, xlsx_name)) else "",
+            })
+        except Exception:
+            continue
+
+    # Load Master Excel rows for interactive data inspection
+    master_columns = []
+    master_rows = []
+    master_file = os.path.join(OUTPUT_DIR, "extracted_invoices.xlsx")
+    if os.path.exists(master_file):
+        mdf = pd.read_excel(master_file).fillna("-")
+        mdf = ensure_pdf_file_first(mdf)
+        m_cols = [c for c in mdf.columns if c != "Blocks"]
+        master_columns = m_cols
+        master_rows = mdf[m_cols].to_dict(orient="records")
+
+    # Load all saved batch Excel files from output/batches/ (newest first)
+    batch_archives = []
+    if os.path.exists(BATCH_DIR):
+        batch_files = sorted(
+            [fn for fn in os.listdir(BATCH_DIR) if fn.endswith(".xlsx")],
+            key=lambda fn: os.path.getmtime(os.path.join(BATCH_DIR, fn)),
+            reverse=True,
+        )
+        for fn in batch_files:
+            bpath = os.path.join(BATCH_DIR, fn)
+            try:
+                bdf = pd.read_excel(bpath)
+                row_count = len(bdf)
+            except Exception:
+                row_count = 0
+            mtime = datetime.fromtimestamp(os.path.getmtime(bpath)).strftime("%Y-%m-%d %H:%M:%S")
+            size_kb = round(os.path.getsize(bpath) / 1024, 1)
+            batch_archives.append({
+                "file_name": fn,
+                "created_at": mtime,
+                "invoice_count": row_count,
+                "size_kb": size_kb,
+            })
+
+    return render(request, "index.html", {
+        "batch_results": batch_results,
+        "batch_combined_accuracy": batch_combined_accuracy,
+        "detailed_columns": detailed_columns,
+        "detailed_rows": detailed_rows,
+        "latest_batch_file": latest_batch_file,
+        "history_items": history_items,
+        "master_columns": master_columns,
+        "master_rows": master_rows,
+        "batch_archives": batch_archives,
+        "error_msg": error_msg,
+    })
+
+
+def delete_history_item(request, stem: str):
+    if request.method == "POST":
+        safe_stem = os.path.basename(stem)
+        for ext in (".json", ".xlsx"):
+            target = os.path.join(OUTPUT_DIR, safe_stem + ext)
+            if os.path.exists(target):
+                os.remove(target)
+        rebuild_master_excel()
+    return redirect("dashboard")
+
+
+def clear_all_history(request):
+    if request.method == "POST" and os.path.exists(OUTPUT_DIR):
+        for fn in os.listdir(OUTPUT_DIR):
+            if fn.endswith((".json", ".xlsx")):
+                os.remove(os.path.join(OUTPUT_DIR, fn))
+    return redirect("dashboard")
+
+
+def download_file(request, filename: str):
+    safe_name = os.path.basename(filename)
+    file_path = os.path.join(OUTPUT_DIR, safe_name)
+    if not os.path.exists(file_path):
+        batch_path = os.path.join(BATCH_DIR, safe_name)
+        if os.path.exists(batch_path):
+            file_path = batch_path
+        else:
+            raise Http404("File not found")
+    return FileResponse(open(file_path, "rb"), as_attachment=True, filename=safe_name)
+
+
+@require_POST
+def download_selected_excel(request):
+    selected_files = request.POST.getlist("selected_files")
+    if not selected_files:
+        return HttpResponse("No invoices selected.", status=400)
+
+    dfs = []
+    for name in selected_files:
+        safe_stem = os.path.splitext(os.path.basename(name))[0]
+        xlsx_path = os.path.join(OUTPUT_DIR, f"{safe_stem}.xlsx")
+        json_path = os.path.join(OUTPUT_DIR, f"{safe_stem}.json")
+        pdf_name = f"{safe_stem}.pdf"
+
+        if os.path.exists(json_path):
+            try:
+                with open(json_path, "r", encoding="utf-8") as jf:
+                    pdf_name = json.load(jf).get("PDF_File", pdf_name)
+            except Exception:
+                pass
+
+        if os.path.exists(xlsx_path):
+            try:
+                df_item = pd.read_excel(xlsx_path).fillna("-")
+                df_item = ensure_pdf_file_first(df_item, pdf_name)
+                if "Blocks" in df_item.columns:
+                    df_item = df_item.drop(columns=["Blocks"])
+                dfs.append(df_item)
+            except Exception:
+                continue
+
+    if not dfs:
+        return HttpResponse("No matching extracted data found.", status=404)
+
+    df = pd.concat(dfs, ignore_index=True).fillna("-")
+    df = ensure_pdf_file_first(df)
+
+    buffer = io.BytesIO()
+    with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
+        df.to_excel(writer, index=False, sheet_name="Selected Invoices")
+    buffer.seek(0)
+
+    response = HttpResponse(
+        buffer.getvalue(),
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    response["Content-Disposition"] = 'attachment; filename="selected_invoices.xlsx"'
+    return response
+
+
+@require_POST
+def delete_batch_file(request, filename: str):
+    safe_name = os.path.basename(filename)
+    if safe_name.endswith(".xlsx"):
+        target = os.path.join(BATCH_DIR, safe_name)
+        if os.path.exists(target):
+            os.remove(target)
+    return redirect("dashboard")
