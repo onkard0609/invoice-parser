@@ -8,6 +8,7 @@ from django.shortcuts import render, redirect
 from django.http import FileResponse, Http404, HttpResponse
 from django.views.decorators.http import require_POST
 from app import parse_pdf
+from db_exporter import push_to_all_databases
 
 OUTPUT_DIR = "output"
 BATCH_DIR = os.path.join(OUTPUT_DIR, "batches")
@@ -124,6 +125,9 @@ def dashboard(request):
                     df_single.to_excel(excel_path, index=False)
                     combined_rows.append(df_single)
 
+                    # Push extracted data to all configured databases
+                    db_status = push_to_all_databases(structured, filename=f.name)
+
                     batch_results.append({
                         "file_name": f.name,
                         "invoice_type": structured.get("Invoice_Type", "Standard Invoice"),
@@ -132,6 +136,7 @@ def dashboard(request):
                         "total_amount": structured.get("Total_Amount", "—"),
                         "accuracy": acc,
                         "excel_file": os.path.basename(excel_path),
+                        "db_status": db_status,
                     })
             except Exception as exc:
                 error_msg = f"Error processing {f.name}: {exc}"

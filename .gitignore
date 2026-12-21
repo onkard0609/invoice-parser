@@ -3,3 +3,6 @@ venv/
 __pycache__/
 *.pyc
 output/
+.env
+db.sqlite3
+invoice.zip
