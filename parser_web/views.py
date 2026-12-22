@@ -51,7 +51,6 @@ def get_sqlite_rows():
             raw_ts = d.get("created_at") or d.get("uploaded_at") or d.get("invoice_date") or ""
             clean_ts = _clean_timestamp(raw_ts)
 
-            # Group rows uploaded in the same minute (matches batch uploads like 4, 3, 2)
             batch_key = clean_ts[:16] if clean_ts != "—" else "Unknown"
             if batch_key not in grouped:
                 grouped[batch_key] = {
@@ -61,6 +60,52 @@ def get_sqlite_rows():
                     "count": 0,
                 }
             grouped[batch_key]["count"] += 1
+        conn.close()
+    except Exception:
+        return []
+
+    return sorted(grouped.values(), key=lambda x: x["created_at"], reverse=True)
+
+
+def get_mysql_rows():
+    """Fetch exported_invoices rows from MySQL and group them by upload minute."""
+    user = os.getenv("MYSQL_USER")
+    password = os.getenv("MYSQL_PASSWORD")
+    if not (user and password):
+        return []
+
+    grouped = {}
+    try:
+        import pymysql
+
+        conn = pymysql.connect(
+            host=os.getenv("MYSQL_HOST", "localhost"),
+            port=int(os.getenv("MYSQL_PORT", "3306")),
+            user=user,
+            password=password,
+            database=os.getenv("MYSQL_DATABASE", "invoice_ai"),
+            cursorclass=pymysql.cursors.DictCursor,
+        )
+        with conn.cursor() as cur:
+            cur.execute("SHOW TABLES LIKE 'exported_invoices'")
+            if not cur.fetchone():
+                conn.close()
+                return []
+
+            cur.execute("SELECT * FROM exported_invoices")
+            for d in cur.fetchall():
+                raw_ts = d.get("created_at") or d.get("uploaded_at") or d.get("invoice_date") or ""
+                clean_ts = _clean_timestamp(raw_ts)
+                batch_key = clean_ts[:16] if clean_ts != "—" else "Unknown"
+
+                if batch_key not in grouped:
+                    grouped[batch_key] = {
+                        "file_name": f"mysql_batch_{batch_key.replace(' ', '_').replace(':', '-')}",
+                        "batch_key": batch_key.replace(" ", "_").replace(":", "-"),
+                        "created_at": clean_ts,
+                        "count": 0,
+                    }
+                grouped[batch_key]["count"] += 1
         conn.close()
     except Exception:
         return []
@@ -167,19 +212,16 @@ def dashboard(request):
                     structured, json_path, excel_path = parse_pdf(temp_path, outdir=OUTPUT_DIR)
                     acc = calculate_accuracy(structured)
 
-                    # Add Uploaded_At timestamp to JSON
                     structured["Uploaded_At"] = uploaded_at_str
                     with open(json_path, "w", encoding="utf-8") as jf:
                         json.dump(structured, jf, indent=2, ensure_ascii=False)
 
-                    # Add Uploaded_At timestamp to individual Excel
                     df_single = pd.read_excel(excel_path).fillna("-")
                     df_single = ensure_pdf_file_first(df_single, f.name)
                     df_single["Uploaded_At"] = uploaded_at_str
                     df_single.to_excel(excel_path, index=False)
                     combined_rows.append(df_single)
 
-                    # Push extracted data to all configured databases
                     db_status = push_to_all_databases(structured, filename=f.name)
 
                     batch_results.append({
@@ -200,7 +242,6 @@ def dashboard(request):
                 sum(r["accuracy"] for r in batch_results) / len(batch_results), 1
             )
 
-        # Auto-save one timestamped Excel for this entire upload (1, 2, or many files)
         if combined_rows:
             batch_df = pd.concat(combined_rows, ignore_index=True).fillna("-")
             batch_df = ensure_pdf_file_first(batch_df)
@@ -214,10 +255,8 @@ def dashboard(request):
             detailed_columns = list(batch_df.columns)
             detailed_rows = batch_df.to_dict(orient="records")
 
-    # Always rebuild master Excel so PDF_File is guaranteed as column 1
     rebuild_master_excel()
 
-    # Load ALL history records (sorted newest first)
     history_items = []
     json_files = sorted(
         [fn for fn in os.listdir(OUTPUT_DIR) if fn.endswith(".json")],
@@ -245,7 +284,6 @@ def dashboard(request):
         except Exception:
             continue
 
-    # Load Master Excel rows for interactive data inspection
     master_columns = []
     master_rows = []
     master_file = os.path.join(OUTPUT_DIR, "extracted_invoices.xlsx")
@@ -256,7 +294,6 @@ def dashboard(request):
         master_columns = m_cols
         master_rows = mdf[m_cols].to_dict(orient="records")
 
-    # Load all saved batch Excel files from output/batches/ (newest first)
     batch_archives = []
     if os.path.exists(BATCH_DIR):
         batch_files = sorted(
@@ -281,6 +318,7 @@ def dashboard(request):
             })
 
     sqlite_rows = get_sqlite_rows()
+    mysql_rows = get_mysql_rows()
 
     return render(request, "index.html", {
         "batch_results": batch_results,
@@ -293,6 +331,7 @@ def dashboard(request):
         "master_rows": master_rows,
         "batch_archives": batch_archives,
         "sqlite_rows": sqlite_rows,
+        "mysql_rows": mysql_rows,
         "error_msg": error_msg,
     })
 
@@ -386,15 +425,6 @@ def delete_batch_file(request, filename: str):
             os.remove(target)
     return redirect("dashboard")
 
-@require_POST
-def delete_batch_file(request, filename: str):
-    safe_name = os.path.basename(filename)
-    if safe_name.endswith(".xlsx"):
-        target = os.path.join(BATCH_DIR, safe_name)
-        if os.path.exists(target):
-            os.remove(target)
-    return redirect("dashboard")
-
 
 @require_POST
 def delete_sqlite_batch(request, batch_key: str):
@@ -427,6 +457,51 @@ def delete_sqlite_batch(request, batch_key: str):
                     (f"{prefix_space}%", f"{prefix_iso}%"),
                 )
                 conn.commit()
+        conn.close()
+    except Exception:
+        pass
+
+    return redirect("dashboard")
+@require_POST
+def delete_mysql_batch(request, batch_key: str):
+    """Delete all rows in MySQL exported_invoices belonging to the clicked minute batch."""
+    user = os.getenv("MYSQL_USER")
+    password = os.getenv("MYSQL_PASSWORD")
+    if not (user and password):
+        return redirect("dashboard")
+
+    parts = batch_key.split("_")
+    if len(parts) == 2:
+        date_part = parts[0]
+        time_part = parts[1].replace("-", ":")
+        prefix_space = f"{date_part} {time_part}"
+        prefix_iso = f"{date_part}T{time_part}"
+    else:
+        prefix_space = batch_key.replace("_", " ").replace("-", ":")
+        prefix_iso = prefix_space
+
+    try:
+        import pymysql
+
+        conn = pymysql.connect(
+            host=os.getenv("MYSQL_HOST", "localhost"),
+            port=int(os.getenv("MYSQL_PORT", "3306")),
+            user=user,
+            password=password,
+            database=os.getenv("MYSQL_DATABASE", "invoice_ai"),
+        )
+        with conn.cursor() as cur:
+            cur.execute("SHOW TABLES LIKE 'exported_invoices'")
+            if cur.fetchone():
+                cur.execute("DESCRIBE exported_invoices")
+                cols = {row[0] for row in cur.fetchall()}
+                ts_col = next((c for c in ("created_at", "uploaded_at", "invoice_date") if c in cols), None)
+                if ts_col:
+                    cur.execute(
+                        f"DELETE FROM exported_invoices WHERE `{ts_col}` LIKE %s OR `{ts_col}` LIKE %s",
+                        (f"{prefix_space}%", f"{prefix_iso}%"),
+                    )
+                    conn.commit()
         conn.close()
     except Exception:
         pass

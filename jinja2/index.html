@@ -838,7 +838,12 @@
                   <td>{{ r.get('count') or 1 }}</td>
                   <td><span class="pill pill-ok"><span class="pill-dot"></span>MySQL</span></td>
                   <td><span class="sub">MySQL</span></td>
-                  <td><button type="button" class="btn-del-sm" disabled>Delete</button></td>
+                  <td>
+  <form method="post" action="{{ url('delete_mysql_batch', args=[r.batch_key]) }}" style="margin:0;" onsubmit="return confirm('Delete MySQL batch {{ r.file_name }}?');">
+    <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}" />
+    <button type="submit" class="btn-del-sm">Delete</button>
+  </form>
+</td>
                 </tr>
                 {% endfor %}
               {% else %}
