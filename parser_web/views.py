@@ -1,9 +1,12 @@
 ﻿import io
 import os
 import json
+import sqlite3
 import tempfile
 from datetime import datetime
+from pathlib import Path
 import pandas as pd
+from django.conf import settings
 from django.shortcuts import render, redirect
 from django.http import FileResponse, Http404, HttpResponse
 from django.views.decorators.http import require_POST
@@ -12,6 +15,57 @@ from db_exporter import push_to_all_databases
 
 OUTPUT_DIR = "output"
 BATCH_DIR = os.path.join(OUTPUT_DIR, "batches")
+
+
+def _clean_timestamp(raw_ts: str) -> str:
+    """Convert ISO/UTC strings like '2026-12-21T07:44:12.116572' to 'YYYY-MM-DD HH:MM:SS'."""
+    if not raw_ts:
+        return "—"
+    s = str(raw_ts).strip()
+    try:
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        return dt.strftime("%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        return s.replace("T", " ").split(".")[0]
+
+
+def get_sqlite_rows():
+    """Group exported_invoices rows by upload batch time and normalize timestamps."""
+    db_path = Path(settings.BASE_DIR) / "db.sqlite3"
+    if not db_path.exists():
+        return []
+
+    grouped = {}
+    try:
+        conn = sqlite3.connect(str(db_path))
+        conn.row_factory = sqlite3.Row
+        cur = conn.cursor()
+        cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='exported_invoices'")
+        if not cur.fetchone():
+            conn.close()
+            return []
+
+        cur.execute("SELECT * FROM exported_invoices ORDER BY rowid DESC")
+        for r in cur.fetchall():
+            d = dict(r)
+            raw_ts = d.get("created_at") or d.get("uploaded_at") or d.get("invoice_date") or ""
+            clean_ts = _clean_timestamp(raw_ts)
+
+            # Group rows uploaded in the same minute (matches batch uploads like 4, 3, 2)
+            batch_key = clean_ts[:16] if clean_ts != "—" else "Unknown"
+            if batch_key not in grouped:
+                grouped[batch_key] = {
+                    "file_name": f"sqlite_batch_{batch_key.replace(' ', '_').replace(':', '-')}",
+                    "batch_key": batch_key.replace(" ", "_").replace(":", "-"),
+                    "created_at": clean_ts,
+                    "count": 0,
+                }
+            grouped[batch_key]["count"] += 1
+        conn.close()
+    except Exception:
+        return []
+
+    return sorted(grouped.values(), key=lambda x: x["created_at"], reverse=True)
 
 
 def calculate_accuracy(structured: dict) -> float:
@@ -226,6 +280,8 @@ def dashboard(request):
                 "size_kb": size_kb,
             })
 
+    sqlite_rows = get_sqlite_rows()
+
     return render(request, "index.html", {
         "batch_results": batch_results,
         "batch_combined_accuracy": batch_combined_accuracy,
@@ -236,6 +292,7 @@ def dashboard(request):
         "master_columns": master_columns,
         "master_rows": master_rows,
         "batch_archives": batch_archives,
+        "sqlite_rows": sqlite_rows,
         "error_msg": error_msg,
     })
 
@@ -327,4 +384,51 @@ def delete_batch_file(request, filename: str):
         target = os.path.join(BATCH_DIR, safe_name)
         if os.path.exists(target):
             os.remove(target)
+    return redirect("dashboard")
+
+@require_POST
+def delete_batch_file(request, filename: str):
+    safe_name = os.path.basename(filename)
+    if safe_name.endswith(".xlsx"):
+        target = os.path.join(BATCH_DIR, safe_name)
+        if os.path.exists(target):
+            os.remove(target)
+    return redirect("dashboard")
+
+
+@require_POST
+def delete_sqlite_batch(request, batch_key: str):
+    """Delete all rows in exported_invoices belonging to the clicked minute batch."""
+    db_path = Path(settings.BASE_DIR) / "db.sqlite3"
+    if not db_path.exists():
+        return redirect("dashboard")
+
+    parts = batch_key.split("_")
+    if len(parts) == 2:
+        date_part = parts[0]
+        time_part = parts[1].replace("-", ":")
+        prefix_space = f"{date_part} {time_part}"
+        prefix_iso = f"{date_part}T{time_part}"
+    else:
+        prefix_space = batch_key.replace("_", " ").replace("-", ":")
+        prefix_iso = prefix_space
+
+    try:
+        conn = sqlite3.connect(str(db_path))
+        cur = conn.cursor()
+        cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='exported_invoices'")
+        if cur.fetchone():
+            cur.execute("PRAGMA table_info(exported_invoices)")
+            cols = {row[1] for row in cur.fetchall()}
+            ts_col = next((c for c in ("created_at", "uploaded_at", "invoice_date") if c in cols), None)
+            if ts_col:
+                cur.execute(
+                    f'DELETE FROM exported_invoices WHERE "{ts_col}" LIKE ? OR "{ts_col}" LIKE ?',
+                    (f"{prefix_space}%", f"{prefix_iso}%"),
+                )
+                conn.commit()
+        conn.close()
+    except Exception:
+        pass
+
     return redirect("dashboard")

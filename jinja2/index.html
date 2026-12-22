@@ -283,6 +283,33 @@
     .pill-skip { background: rgba(148, 163, 184, 0.16); color: var(--muted); }
     .pill-skip .pill-dot { background: var(--muted); }
 
+    /* Clean Pill Switcher for Exports & Databases Tab */
+    .db-pill-bar {
+      display: inline-flex;
+      gap: 0.35rem;
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      padding: 0.35rem;
+      border-radius: 10px;
+      margin: 0.85rem 0 0.75rem;
+      flex-wrap: wrap;
+    }
+    .db-pill-btn {
+      background: transparent;
+      color: var(--muted);
+      border: none;
+      padding: 0.5rem 0.95rem;
+      border-radius: 7px;
+      font-size: 0.86rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .db-pill-btn:hover { color: var(--text); background: var(--hover-row); }
+    .db-pill-btn.active { background: var(--accent); color: #fff; }
+    .db-sub-panel { display: none; }
+    .db-sub-panel.active { display: block; }
+
     /* Tables */
     .section-box { margin-top: 1.75rem; }
     h2 { font-size: 1.15rem; margin: 0 0 0.5rem; }
@@ -373,8 +400,8 @@
     <button type="button" class="nav-item" onclick="switchTab('tab-master', this)">
       <span>📊 Master Excel</span>
     </button>
-    <button type="button" class="nav-item" onclick="switchTab('tab-batches', this)">
-      <span>🗂 Batch Archives</span>
+    <button type="button" class="nav-item" onclick="switchTab('tab-exports', this)">
+      <span>🗄️ Exports &amp; Databases</span>
       <span class="nav-count">{{ batch_archives|length }}</span>
     </button>
     <div class="sidebar-footer">
@@ -689,45 +716,218 @@
       {% endif %}
     </div>
 
-    <!-- TAB 4: BATCH ARCHIVES -->
-    <div id="tab-batches" class="tab-panel">
-      {% if batch_archives %}
-      <h2>Batch Archives (Auto-Saved Uploads)</h2>
-      <p class="sub">Every upload session is stored as a timestamped Excel file inside <code>output/batches/</code>.</p>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Batch File</th>
-              <th>Date &amp; Time</th>
-              <th>Invoices Count</th>
-              <th>Size</th>
-              <th>Download</th>
-              <th>Manage</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for b in batch_archives %}
-            <tr>
-              <td><strong>{{ b.file_name }}</strong></td>
-              <td>{{ b.created_at }}</td>
-              <td>{{ b.invoice_count }}</td>
-              <td>{{ b.size_kb }} KB</td>
-              <td><a class="btn-dl" href="{{ url('download_file', args=[b.file_name]) }}">Download .xlsx</a></td>
-              <td>
-                <form method="post" action="{{ url('delete_batch_file', args=[b.file_name]) }}" style="margin:0;" onsubmit="return confirm('Delete batch file {{ b.file_name }}?');">
-                  <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}" />
-                  <button type="submit" class="btn-del-sm">Delete</button>
-                </form>
-              </td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
+    <!-- TAB 4: EXPORTS & DATABASES (Identical 6-column format for all 5 sources) -->
+    <div id="tab-exports" class="tab-panel">
+      <h2>Exports &amp; Databases</h2>
+      <p class="sub">Select a destination to inspect saved batches/records in a clean archive view.</p>
+
+      <div class="db-pill-bar">
+        <button type="button" class="db-pill-btn active" onclick="switchDbPill('db-excel', this)">Excel</button>
+        <button type="button" class="db-pill-btn" onclick="switchDbPill('db-sqlite', this)">SQLite3</button>
+        <button type="button" class="db-pill-btn" onclick="switchDbPill('db-mysql', this)">MySQL</button>
+        <button type="button" class="db-pill-btn" onclick="switchDbPill('db-oracle', this)">Oracle</button>
+        <button type="button" class="db-pill-btn" onclick="switchDbPill('db-snowflake', this)">Snowflake</button>
       </div>
-      {% else %}
-        <p class="sub">No batch archives saved yet.</p>
-      {% endif %}
+
+      <!-- 1. EXCEL -->
+      <div id="db-excel" class="db-sub-panel active">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Batch File</th>
+                <th>Date &amp; Time</th>
+                <th>Invoices Count</th>
+                <th>Size</th>
+                <th>Download</th>
+                <th>Manage</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% if batch_archives %}
+                {% for b in batch_archives %}
+                <tr>
+                  <td><strong>{{ b.file_name }}</strong></td>
+                  <td>{{ b.created_at }}</td>
+                  <td>{{ b.invoice_count }}</td>
+                  <td>{{ b.size_kb }} KB</td>
+                  <td><a class="btn-dl" href="{{ url('download_file', args=[b.file_name]) }}">Download .xlsx</a></td>
+                  <td>
+                    <form method="post" action="{{ url('delete_batch_file', args=[b.file_name]) }}" style="margin:0;" onsubmit="return confirm('Delete batch file {{ b.file_name }}?');">
+                      <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}" />
+                      <button type="submit" class="btn-del-sm">Delete</button>
+                    </form>
+                  </td>
+                </tr>
+                {% endfor %}
+              {% else %}
+                <tr>
+                  <td colspan="6" style="text-align:center; color:var(--muted); padding:1.5rem;">
+                    No Excel batch files saved yet.
+                  </td>
+                </tr>
+              {% endif %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 2. SQLITE3 -->
+      <div id="db-sqlite" class="db-sub-panel">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Batch File</th>
+                <th>Date &amp; Time</th>
+                <th>Invoices Count</th>
+                <th>Size</th>
+                <th>Download</th>
+                <th>Manage</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% if sqlite_rows %}
+                {% for r in sqlite_rows %}
+                <tr>
+                  <td><strong>{{ r.get('file_name') or r.get('pdf_file') or r.get('filename') or r.get('invoice_no') or r.get('name') or '—' }}</strong></td>
+                  <td>{{ r.get('created_at') or r.get('uploaded_at') or r.get('invoice_date') or '—' }}</td>
+                  <td>{{ r.get('count') or 1 }}</td>
+                  <td><span class="pill pill-ok"><span class="pill-dot"></span>SQLite3</span></td>
+                  <td><span class="sub">db.sqlite3</span></td>
+                  <td>
+  <form method="post" action="{{ url('delete_sqlite_batch', args=[r.batch_key]) }}" style="margin:0;" onsubmit="return confirm('Delete SQLite3 batch {{ r.file_name }}?');">
+    <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}" />
+    <button type="submit" class="btn-del-sm">Delete</button>
+  </form>
+</td>
+                </tr>
+                {% endfor %}
+              {% else %}
+                <tr>
+                  <td colspan="6" style="text-align:center; color:var(--muted); padding:1.5rem;">
+                    No SQLite3 records found in <code>db.sqlite3</code>.
+                  </td>
+                </tr>
+              {% endif %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 3. MYSQL -->
+      <div id="db-mysql" class="db-sub-panel">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Batch File</th>
+                <th>Date &amp; Time</th>
+                <th>Invoices Count</th>
+                <th>Size</th>
+                <th>Download</th>
+                <th>Manage</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% if mysql_rows %}
+                {% for r in mysql_rows %}
+                <tr>
+                  <td><strong>{{ r.get('file_name') or r.get('pdf_file') or r.get('filename') or r.get('invoice_no') or r.get('name') or '—' }}</strong></td>
+                  <td>{{ r.get('created_at') or r.get('uploaded_at') or r.get('invoice_date') or '—' }}</td>
+                  <td>{{ r.get('count') or 1 }}</td>
+                  <td><span class="pill pill-ok"><span class="pill-dot"></span>MySQL</span></td>
+                  <td><span class="sub">MySQL</span></td>
+                  <td><button type="button" class="btn-del-sm" disabled>Delete</button></td>
+                </tr>
+                {% endfor %}
+              {% else %}
+                <tr>
+                  <td colspan="6" style="text-align:center; color:var(--muted); padding:1.5rem;">
+                    MySQL is not configured in <code>.env</code> yet — no records to display.
+                  </td>
+                </tr>
+              {% endif %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 4. ORACLE -->
+      <div id="db-oracle" class="db-sub-panel">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Batch File</th>
+                <th>Date &amp; Time</th>
+                <th>Invoices Count</th>
+                <th>Size</th>
+                <th>Download</th>
+                <th>Manage</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% if oracle_rows %}
+                {% for r in oracle_rows %}
+                <tr>
+                  <td><strong>{{ r.get('file_name') or r.get('pdf_file') or r.get('filename') or r.get('invoice_no') or r.get('name') or '—' }}</strong></td>
+                  <td>{{ r.get('created_at') or r.get('uploaded_at') or r.get('invoice_date') or '—' }}</td>
+                  <td>{{ r.get('count') or 1 }}</td>
+                  <td><span class="pill pill-ok"><span class="pill-dot"></span>Oracle</span></td>
+                  <td><span class="sub">Oracle</span></td>
+                  <td><button type="button" class="btn-del-sm" disabled>Delete</button></td>
+                </tr>
+                {% endfor %}
+              {% else %}
+                <tr>
+                  <td colspan="6" style="text-align:center; color:var(--muted); padding:1.5rem;">
+                    Oracle is not configured in <code>.env</code> yet — no records to display.
+                  </td>
+                </tr>
+              {% endif %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 5. SNOWFLAKE -->
+      <div id="db-snowflake" class="db-sub-panel">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Batch File</th>
+                <th>Date &amp; Time</th>
+                <th>Invoices Count</th>
+                <th>Size</th>
+                <th>Download</th>
+                <th>Manage</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% if snowflake_rows %}
+                {% for r in snowflake_rows %}
+                <tr>
+                  <td><strong>{{ r.get('file_name') or r.get('pdf_file') or r.get('filename') or r.get('invoice_no') or r.get('name') or '—' }}</strong></td>
+                  <td>{{ r.get('created_at') or r.get('uploaded_at') or r.get('invoice_date') or '—' }}</td>
+                  <td>{{ r.get('count') or 1 }}</td>
+                  <td><span class="pill pill-ok"><span class="pill-dot"></span>Snowflake</span></td>
+                  <td><span class="sub">Snowflake</span></td>
+                  <td><button type="button" class="btn-del-sm" disabled>Delete</button></td>
+                </tr>
+                {% endfor %}
+              {% else %}
+                <tr>
+                  <td colspan="6" style="text-align:center; color:var(--muted); padding:1.5rem;">
+                    Snowflake is not configured in <code>.env</code> yet — no records to display.
+                  </td>
+                </tr>
+              {% endif %}
+            </tbody>
+          </table>
+        </div>
+      </div>
     </div>
   </main>
 
@@ -739,12 +939,25 @@
       document.getElementById(tabId).classList.add("active");
     }
 
-    // Theme toggle
+    function switchDbPill(panelId, btnEl) {
+      document.querySelectorAll(".db-pill-btn").forEach(function(b) { b.classList.remove("active"); });
+      document.querySelectorAll(".db-sub-panel").forEach(function(p) { p.classList.remove("active"); });
+      btnEl.classList.add("active");
+      document.getElementById(panelId).classList.add("active");
+    }
+
+    // Theme toggle (saved in localStorage so it persists after upload/reload)
     var themeToggle = document.getElementById("themeToggle");
+    var htmlEl = document.documentElement;
+
+    var savedTheme = localStorage.getItem("invoiceai_theme") || "dark";
+    htmlEl.setAttribute("data-theme", savedTheme);
+    themeToggle.textContent = savedTheme === "dark" ? "☀️ Light Mode" : "🌙 Dark Mode";
+
     themeToggle.addEventListener("click", function() {
-      var html = document.documentElement;
-      var next = html.getAttribute("data-theme") === "dark" ? "light" : "dark";
-      html.setAttribute("data-theme", next);
+      var next = htmlEl.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      htmlEl.setAttribute("data-theme", next);
+      localStorage.setItem("invoiceai_theme", next);
       themeToggle.textContent = next === "dark" ? "☀️ Light Mode" : "🌙 Dark Mode";
     });
 

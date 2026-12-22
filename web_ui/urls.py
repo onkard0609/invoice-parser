@@ -8,4 +8,5 @@ urlpatterns = [
     path("clear-history/", views.clear_all_history, name="clear_all_history"),
     path("download-selected/", views.download_selected_excel, name="download_selected_excel"),
     path("delete-batch/<str:filename>/", views.delete_batch_file, name="delete_batch_file"),
+    path("delete-sqlite-batch/<str:batch_key>/", views.delete_sqlite_batch, name="delete_sqlite_batch"),
 ]
