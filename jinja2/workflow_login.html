@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Invoice Portal — Login</title>
+  <style>
+    body { font-family: Arial, sans-serif; background: #0f172a; color: #f8fafc; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; }
+    .card { background: #1e293b; padding: 32px; border-radius: 12px; width: 340px; box-shadow: 0 10px 25px rgba(0,0,0,0.4); }
+    h2 { margin-top: 0; text-align: center; }
+    input { width: 100%; padding: 10px; margin: 8px 0 16px; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: #fff; box-sizing: border-box; }
+    button { width: 100%; padding: 10px; background: #2563eb; color: #fff; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; }
+    button:hover { background: #1d4ed8; }
+    .err { color: #f87171; font-size: 14px; margin-bottom: 12px; text-align: center; }
+    .hint { font-size: 12px; color: #94a3b8; margin-top: 16px; line-height: 1.5; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>Invoice Portal Login</h2>
+    {% if error %}<div class="err">{{ error }}</div>{% endif %}
+    <form method="post">
+      {{ csrf_input }}
+      <label>Username</label>
+      <input type="text" name="username" placeholder="e.g. emp_a" required>
+      <label>Password</label>
+      <input type="password" name="password" placeholder="Enter password" required>
+      <button type="submit">Sign In</button>
+    </form>
+    <div class="hint">
+      <strong>Test Accounts:</strong><br>
+      Super User: <code>superadmin</code> / <code>super123</code><br>
+      Admin: <code>admin_acc</code> / <code>admin123</code><br>
+      Employee A: <code>emp_a</code> / <code>emp123</code>
+    </div>
+  </div>
+</body>
+</html>

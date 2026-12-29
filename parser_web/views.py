@@ -1,5 +1,6 @@
 ﻿import io
 import os
+import re
 import json
 import sqlite3
 import tempfile
@@ -29,8 +30,20 @@ def _clean_timestamp(raw_ts: str) -> str:
         return s.replace("T", " ").split(".")[0]
 
 
+def _extract_email_batch_key(filename: str, fallback_ts: str) -> str:
+    """
+    Match email_fetcher filenames like:
+    '2026-12-23_10-24-54_005_onkard0609_invoice.pdf' -> '2026-12-23_10-24-54_onkard0609'
+    Falls back to upload minute ('YYYY-MM-DD_HH-MM') for manual uploads.
+    """
+    m = re.match(r"^(\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})_\d+_([^_]+)_", str(filename or ""))
+    if m:
+        return f"{m.group(1)}_{m.group(2)}"
+    return fallback_ts[:16].replace(" ", "_").replace(":", "-") if fallback_ts != "—" else "Unknown"
+
+
 def get_sqlite_rows():
-    """Group exported_invoices rows by upload batch time and normalize timestamps."""
+    """Group exported_invoices rows by email batch key (or minute fallback)."""
     db_path = Path(settings.BASE_DIR) / "db.sqlite3"
     if not db_path.exists():
         return []
@@ -50,12 +63,13 @@ def get_sqlite_rows():
             d = dict(r)
             raw_ts = d.get("created_at") or d.get("uploaded_at") or d.get("invoice_date") or ""
             clean_ts = _clean_timestamp(raw_ts)
+            fname = d.get("filename") or d.get("pdf_file") or d.get("PDF_File") or ""
 
-            batch_key = clean_ts[:16] if clean_ts != "—" else "Unknown"
+            batch_key = _extract_email_batch_key(fname, clean_ts)
             if batch_key not in grouped:
                 grouped[batch_key] = {
-                    "file_name": f"sqlite_batch_{batch_key.replace(' ', '_').replace(':', '-')}",
-                    "batch_key": batch_key.replace(" ", "_").replace(":", "-"),
+                    "file_name": f"sqlite_batch_{batch_key}",
+                    "batch_key": batch_key,
                     "created_at": clean_ts,
                     "count": 0,
                 }
@@ -68,7 +82,7 @@ def get_sqlite_rows():
 
 
 def get_mysql_rows():
-    """Fetch exported_invoices rows from MySQL and group them by upload minute."""
+    """Fetch exported_invoices rows from MySQL and group them by email batch key."""
     user = os.getenv("MYSQL_USER")
     password = os.getenv("MYSQL_PASSWORD")
     if not (user and password):
@@ -96,12 +110,13 @@ def get_mysql_rows():
             for d in cur.fetchall():
                 raw_ts = d.get("created_at") or d.get("uploaded_at") or d.get("invoice_date") or ""
                 clean_ts = _clean_timestamp(raw_ts)
-                batch_key = clean_ts[:16] if clean_ts != "—" else "Unknown"
+                fname = d.get("filename") or d.get("pdf_file") or d.get("PDF_File") or ""
 
+                batch_key = _extract_email_batch_key(fname, clean_ts)
                 if batch_key not in grouped:
                     grouped[batch_key] = {
-                        "file_name": f"mysql_batch_{batch_key.replace(' ', '_').replace(':', '-')}",
-                        "batch_key": batch_key.replace(" ", "_").replace(":", "-"),
+                        "file_name": f"mysql_batch_{batch_key}",
+                        "batch_key": batch_key,
                         "created_at": clean_ts,
                         "count": 0,
                     }
@@ -185,6 +200,12 @@ def rebuild_master_excel():
 
 
 def dashboard(request):
+    role = request.get_signed_cookie("portal_role", default=None)
+    if not role:
+        return redirect("customer_login")
+    if role not in ("super_user", "admin"):
+        return redirect("customer_portal")
+    
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     os.makedirs(BATCH_DIR, exist_ok=True)
     batch_results = []
@@ -428,21 +449,12 @@ def delete_batch_file(request, filename: str):
 
 @require_POST
 def delete_sqlite_batch(request, batch_key: str):
-    """Delete all rows in exported_invoices belonging to the clicked minute batch."""
+    """Delete all rows in exported_invoices belonging to the clicked email/minute batch."""
     db_path = Path(settings.BASE_DIR) / "db.sqlite3"
     if not db_path.exists():
         return redirect("dashboard")
 
-    parts = batch_key.split("_")
-    if len(parts) == 2:
-        date_part = parts[0]
-        time_part = parts[1].replace("-", ":")
-        prefix_space = f"{date_part} {time_part}"
-        prefix_iso = f"{date_part}T{time_part}"
-    else:
-        prefix_space = batch_key.replace("_", " ").replace("-", ":")
-        prefix_iso = prefix_space
-
+    m_email = re.match(r"^(\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})_(.+)$", batch_key)
     try:
         conn = sqlite3.connect(str(db_path))
         cur = conn.cursor()
@@ -450,8 +462,25 @@ def delete_sqlite_batch(request, batch_key: str):
         if cur.fetchone():
             cur.execute("PRAGMA table_info(exported_invoices)")
             cols = {row[1] for row in cur.fetchall()}
+            fn_col = next((c for c in ("filename", "pdf_file", "PDF_File") if c in cols), None)
             ts_col = next((c for c in ("created_at", "uploaded_at", "invoice_date") if c in cols), None)
-            if ts_col:
+
+            if m_email and fn_col:
+                ts_prefix, sender = m_email.group(1), m_email.group(2)
+                cur.execute(
+                    f'DELETE FROM exported_invoices WHERE "{fn_col}" LIKE ?',
+                    (f"{ts_prefix}_%_{sender}_%",),
+                )
+                conn.commit()
+            elif ts_col:
+                parts = batch_key.split("_")
+                if len(parts) == 2:
+                    date_part, time_part = parts[0], parts[1].replace("-", ":")
+                    prefix_space = f"{date_part} {time_part}"
+                    prefix_iso = f"{date_part}T{time_part}"
+                else:
+                    prefix_space = batch_key.replace("_", " ").replace("-", ":")
+                    prefix_iso = prefix_space
                 cur.execute(
                     f'DELETE FROM exported_invoices WHERE "{ts_col}" LIKE ? OR "{ts_col}" LIKE ?',
                     (f"{prefix_space}%", f"{prefix_iso}%"),
@@ -462,24 +491,17 @@ def delete_sqlite_batch(request, batch_key: str):
         pass
 
     return redirect("dashboard")
+
+
 @require_POST
 def delete_mysql_batch(request, batch_key: str):
-    """Delete all rows in MySQL exported_invoices belonging to the clicked minute batch."""
+    """Delete all rows in MySQL exported_invoices belonging to the clicked email/minute batch."""
     user = os.getenv("MYSQL_USER")
     password = os.getenv("MYSQL_PASSWORD")
     if not (user and password):
         return redirect("dashboard")
 
-    parts = batch_key.split("_")
-    if len(parts) == 2:
-        date_part = parts[0]
-        time_part = parts[1].replace("-", ":")
-        prefix_space = f"{date_part} {time_part}"
-        prefix_iso = f"{date_part}T{time_part}"
-    else:
-        prefix_space = batch_key.replace("_", " ").replace("-", ":")
-        prefix_iso = prefix_space
-
+    m_email = re.match(r"^(\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})_(.+)$", batch_key)
     try:
         import pymysql
 
@@ -495,8 +517,25 @@ def delete_mysql_batch(request, batch_key: str):
             if cur.fetchone():
                 cur.execute("DESCRIBE exported_invoices")
                 cols = {row[0] for row in cur.fetchall()}
+                fn_col = next((c for c in ("filename", "pdf_file", "PDF_File") if c in cols), None)
                 ts_col = next((c for c in ("created_at", "uploaded_at", "invoice_date") if c in cols), None)
-                if ts_col:
+
+                if m_email and fn_col:
+                    ts_prefix, sender = m_email.group(1), m_email.group(2)
+                    cur.execute(
+                        f"DELETE FROM exported_invoices WHERE `{fn_col}` LIKE %s",
+                        (f"{ts_prefix}_%_{sender}_%",),
+                    )
+                    conn.commit()
+                elif ts_col:
+                    parts = batch_key.split("_")
+                    if len(parts) == 2:
+                        date_part, time_part = parts[0], parts[1].replace("-", ":")
+                        prefix_space = f"{date_part} {time_part}"
+                        prefix_iso = f"{date_part}T{time_part}"
+                    else:
+                        prefix_space = batch_key.replace("_", " ").replace("-", ":")
+                        prefix_iso = prefix_space
                     cur.execute(
                         f"DELETE FROM exported_invoices WHERE `{ts_col}` LIKE %s OR `{ts_col}` LIKE %s",
                         (f"{prefix_space}%", f"{prefix_iso}%"),

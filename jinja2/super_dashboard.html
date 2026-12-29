@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>InvoiceAI — Super User Dashboard</title>
+  <style>
+    :root, [data-theme="light"] {
+      --bg: #f6f7fb; --surface: #ffffff; --surface-2: #f9fafb; --border: #e5e7eb;
+      --text: #1f2937; --muted: #6b7280;
+      --orange: #f26522; --orange-hover: #d95314;
+      --teal: #3b7080; --teal-dark: #2c5663;
+      --green: #16a34a; --amber: #d97706; --red: #dc2626; --blue: #2563eb;
+      --nav-hover: #f3f4f6; --nav-active-bg: #fff4ed;
+      --ok-bg: #dcfce7; --ok-text: #166534;
+      --rem-bg: #fef3c7; --rem-text: #92400e;
+      --fail-bg: #fee2e2; --fail-text: #991b1b;
+      --chip-bg: #fff4ed; --chip-text: #f26522;
+    }
+    [data-theme="dark"] {
+      --bg: #0b1120; --surface: #0f172a; --surface-2: #111827; --border: #1e293b;
+      --text: #f1f5f9; --muted: #94a3b8;
+      --orange: #2563eb; --orange-hover: #1d4ed8;
+      --teal: #1e3a5f; --teal-dark: #162d4c;
+      --green: #22c55e; --amber: #f59e0b; --red: #ef4444; --blue: #3b82f6;
+      --nav-hover: #1e293b; --nav-active-bg: rgba(37, 99, 235, 0.18);
+      --ok-bg: rgba(34, 197, 94, 0.16); --ok-text: #86efac;
+      --rem-bg: rgba(245, 158, 11, 0.16); --rem-text: #fcd34d;
+      --fail-bg: rgba(239, 68, 68, 0.16); --fail-text: #fca5a5;
+      --chip-bg: rgba(37, 99, 235, 0.2); --chip-text: #93c5fd;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; display: flex; transition: background 0.2s, color 0.2s; }
+
+    .sidebar { width: 240px; background: var(--surface); border-right: 1px solid var(--border); padding: 20px 14px; display: flex; flex-direction: column; flex-shrink: 0; }
+    .brand { display: flex; align-items: center; gap: 10px; padding: 4px 10px 20px; border-bottom: 1px solid var(--border); margin-bottom: 18px; }
+    .brand-icon { width: 34px; height: 34px; border-radius: 10px; background: var(--orange); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 16px; }
+    .brand-name { font-size: 18px; font-weight: 800; color: var(--text); }
+    .nav-label { font-size: 10px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.6px; padding: 10px 10px 6px; }
+    .nav-item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; color: var(--text); text-decoration: none; font-size: 13px; font-weight: 600; margin-bottom: 4px; cursor: pointer; border: none; background: transparent; width: 100%; text-align: left; }
+    .nav-item:hover { background: var(--nav-hover); }
+    .nav-item.active { background: var(--nav-active-bg); color: var(--orange); }
+    .sidebar-foot { margin-top: auto; padding-top: 16px; border-top: 1px solid var(--border); }
+    .logout-link { display: block; text-align: center; background: var(--fail-bg); color: var(--fail-text); border: 1px solid rgba(239, 68, 68, 0.35); padding: 9px 12px; border-radius: 8px; text-decoration: none; font-weight: 700; font-size: 13px; }
+
+    .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+    .topbar { background: var(--surface); border-bottom: 1px solid var(--border); padding: 14px 28px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+    .page-title h1 { font-size: 20px; font-weight: 800; }
+    .breadcrumb { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .topbar-right { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+    .role-badge { background: var(--chip-bg); color: var(--chip-text); padding: 5px 12px; border-radius: 20px; font-size: 11px; font-weight: 700; text-transform: uppercase; }
+    .theme-btn { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); padding: 6px 12px; border-radius: 8px; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .theme-btn:hover { border-color: var(--orange); }
+
+    .content { padding: 24px 28px; max-width: 1180px; width: 100%; }
+    .welcome { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px 22px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px; margin-bottom: 20px; box-shadow: 0 1px 2px rgba(0,0,0,0.03); }
+    .welcome-left { display: flex; align-items: center; gap: 14px; }
+    .avatar { width: 46px; height: 46px; border-radius: 50%; background: var(--nav-active-bg); color: var(--orange); font-weight: 800; font-size: 18px; display: flex; align-items: center; justify-content: center; }
+    .welcome h2 { font-size: 17px; font-weight: 800; }
+    .welcome p { font-size: 13px; color: var(--muted); margin-top: 2px; }
+    .welcome-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+    .btn { padding: 9px 16px; border-radius: 8px; font-size: 13px; font-weight: 700; border: none; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; color: #fff; }
+    .btn-teal { background: var(--teal); }
+    .btn-teal:hover { background: var(--teal-dark); }
+    .btn-orange { background: var(--orange); }
+    .btn-orange:hover { background: var(--orange-hover); }
+
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 22px; }
+    .kpi-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px; box-shadow: 0 1px 2px rgba(0,0,0,0.03); }
+    .kpi-icon { width: 38px; height: 38px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 17px; margin-bottom: 12px; color: #fff; }
+    .ic-orange { background: var(--orange); }
+    .ic-teal { background: var(--teal); }
+    .ic-green { background: var(--green); }
+    .ic-amber { background: #f59e0b; }
+    .kpi-label { font-size: 12px; color: var(--muted); font-weight: 600; }
+    .kpi-num { font-size: 24px; font-weight: 800; margin-top: 4px; }
+    .kpi-sub { font-size: 11px; color: var(--muted); font-weight: 600; margin-top: 6px; }
+
+    .msg { background: var(--ok-bg); color: var(--ok-text); padding: 10px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; margin-bottom: 16px; }
+    .err { background: var(--fail-bg); color: var(--fail-text); padding: 10px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; margin-bottom: 16px; }
+
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-bottom: 20px; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px 22px; margin-bottom: 20px; box-shadow: 0 1px 2px rgba(0,0,0,0.03); }
+    .card h3 { font-size: 16px; font-weight: 800; margin-bottom: 4px; }
+    .card p.sub { font-size: 12px; color: var(--muted); margin-bottom: 14px; }
+
+    .list-item { display: flex; justify-content: space-between; align-items: center; padding: 11px 12px; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 8px; background: var(--surface-2); }
+    .li-title { font-size: 13px; font-weight: 700; }
+    .li-sub { font-size: 11px; color: var(--muted); }
+    .badge { padding: 3px 10px; border-radius: 12px; font-size: 11px; font-weight: 700; }
+    .Active, .uploaded { background: var(--ok-bg); color: var(--ok-text); }
+    .Pending, .remaining { background: var(--rem-bg); color: var(--rem-text); }
+    .Suspended, .failed { background: var(--fail-bg); color: var(--fail-text); }
+
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 12px 14px; text-align: left; border-bottom: 1px solid var(--border); font-size: 13px; }
+    th { background: var(--surface-2); color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; }
+
+    .form-row { display: grid; grid-template-columns: 1fr 1fr 1fr auto; gap: 10px; margin-top: 10px; }
+    input, select { padding: 9px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); color: var(--text); font-size: 13px; }
+    .btn-sm { padding: 5px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 11px; font-weight: 700; cursor: pointer; }
+    .tab-section { display: none; }
+    .tab-section.active { display: block; }
+  </style>
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-icon">I</div>
+      <div class="brand-name">InvoiceAI</div>
+    </div>
+    <div class="nav-label">Main Menu</div>
+    <button type="button" class="nav-item active" onclick="showTab('overview', this)">📊 Super Dashboard</button>
+    <button type="button" class="nav-item" onclick="showTab('companies', this)">🏢 Companies</button>
+    <a href="/customer/manage-users/" class="nav-item">👥 Manage Users</a>
+    <a href="/" class="nav-item">⚙️ Batch Console</a>
+    <a href="/customer/" class="nav-item">⬆️ Upload Portal</a>
+    <div class="nav-label">Governance</div>
+    <button type="button" class="nav-item" onclick="showTab('audit', this)">🛡️ Audit Logs</button>
+    <button type="button" class="nav-item" onclick="showTab('settings', this)">⚙️ Global Settings</button>
+    <div class="sidebar-foot">
+      <a href="/customer/logout/" class="logout-link">Logout</a>
+    </div>
+  </aside>
+
+  <div class="main">
+    <div class="topbar">
+      <div class="page-title">
+        <h1>Super User Dashboard</h1>
+        <div class="breadcrumb">Dashboard / KAN / Global Overview</div>
+      </div>
+      <div class="topbar-right">
+        <button type="button" class="theme-btn" id="themeBtn" onclick="toggleTheme()">🌙 Dark Mode</button>
+        <span class="role-badge">Super User · KAN</span>
+        <span>Signed in as <strong>{{ username }}</strong></span>
+      </div>
+    </div>
+
+    <div class="content">
+      <div class="welcome">
+        <div class="welcome-left">
+          <div class="avatar">{{ username[0]|upper }}</div>
+          <div>
+            <h2>Welcome Back, {{ username }}</h2>
+            <p>Full platform authority over all companies, admins, audit logs, and global settings.</p>
+          </div>
+        </div>
+        <div class="welcome-actions">
+          <a href="/customer/manage-users/" class="btn btn-teal">Manage Users</a>
+          <button type="button" class="btn btn-orange" onclick="showTab('companies', null)">+ Add Company</button>
+        </div>
+      </div>
+
+      {% if message %}<div class="msg">{{ message }}</div>{% endif %}
+      {% if error %}<div class="err">{{ error }}</div>{% endif %}
+
+      <div id="tab-overview" class="tab-section active">
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-icon ic-orange">🏢</div>
+            <div class="kpi-label">Total Companies</div>
+            <div class="kpi-num">{{ companies|length }}</div>
+            <div class="kpi-sub">{{ active_companies }} active · {{ pending_companies }} pending</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-icon ic-teal">👥</div>
+            <div class="kpi-label">Total Accounts</div>
+            <div class="kpi-num">{{ user_count }}</div>
+            <div class="kpi-sub">{{ admin_count }} Admins · {{ comp_admin_count }} Company Admins</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-icon ic-green">✓</div>
+            <div class="kpi-label">Invoices Processed</div>
+            <div class="kpi-num">{{ counts.uploaded }}</div>
+            <div class="kpi-sub">{{ counts.total }} total invoices</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-icon ic-amber">⏳</div>
+            <div class="kpi-label">Remaining / Issues</div>
+            <div class="kpi-num">{{ counts.remaining + counts.failed }}</div>
+            <div class="kpi-sub">{{ counts.remaining }} remaining · {{ counts.failed }} failed/dup</div>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <h3>Registered Companies</h3>
+            <p class="sub">Platform tenant status overview</p>
+            {% for c in companies %}
+            <div class="list-item">
+              <div>
+                <div class="li-title">{{ c.display_name }}</div>
+                <div class="li-sub">{{ c.company_id }} · Plan: {{ c.plan }}</div>
+              </div>
+              <span class="badge {{ c.status }}">{{ c.status }}</span>
+            </div>
+            {% endfor %}
+          </div>
+          <div class="card">
+            <h3>Recent Users &amp; Admins</h3>
+            <p class="sub">Active accounts across all companies</p>
+            {% for u in users[:6] %}
+            <div class="list-item">
+              <div>
+                <div class="li-title">{{ u.username }}</div>
+                <div class="li-sub">{{ u.role }}</div>
+              </div>
+              <span class="li-sub"><strong>{{ u.company_id }}</strong></span>
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Company-Wise Invoice Breakdown</h3>
+          <table>
+            <thead><tr><th>Company</th><th>Total</th><th>Uploaded</th><th>Remaining</th><th>Failed / Duplicate</th></tr></thead>
+            <tbody>
+              {% for row in company_stats %}
+              <tr><td><strong>{{ row.company }}</strong></td><td>{{ row.total }}</td><td>{{ row.uploaded }}</td><td>{{ row.remaining }}</td><td>{{ row.failed }}</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="tab-companies" class="tab-section">
+        <div class="card">
+          <h3>Register New Company</h3>
+          <p class="sub">Create and activate a new client company on the platform.</p>
+          <form method="post">
+            {{ csrf_input }}
+            <input type="hidden" name="action" value="create_company">
+            <div class="form-row">
+              <input type="text" name="company_id" placeholder="Company ID (e.g. Company_D)" required>
+              <input type="text" name="display_name" placeholder="Display Name (e.g. Delta Corp)" required>
+              <select name="plan"><option value="Standard">Standard</option><option value="Pro">Pro</option><option value="Enterprise">Enterprise</option></select>
+              <button type="submit" class="btn btn-orange">+ Create</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="card">
+          <h3>All Registered Companies ({{ companies|length }})</h3>
+          <table>
+            <thead><tr><th>Company ID</th><th>Display Name</th><th>Plan</th><th>Status</th><th>Action</th></tr></thead>
+            <tbody>
+              {% for c in companies %}
+              <tr>
+                <td><strong>{{ c.company_id }}</strong></td>
+                <td>{{ c.display_name }}</td>
+                <td>{{ c.plan }}</td>
+                <td><span class="badge {{ c.status }}">{{ c.status }}</span></td>
+                <td>
+                  <form method="post" style="display:inline;">
+                    {{ csrf_input }}
+                    <input type="hidden" name="action" value="toggle_company">
+                    <input type="hidden" name="company_id" value="{{ c.company_id }}">
+                    {% if c.status == 'Active' %}
+                      <input type="hidden" name="new_status" value="Suspended">
+                      <button type="submit" class="btn-sm">Suspend</button>
+                    {% else %}
+                      <input type="hidden" name="new_status" value="Active">
+                      <button type="submit" class="btn-sm">Approve / Activate</button>
+                    {% endif %}
+                  </form>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="tab-audit" class="tab-section">
+        <div class="card">
+          <h3>Complete Platform Audit Logs</h3>
+          <p class="sub">Super User only — tracks logins, account changes, company updates, and deletions.</p>
+          <table>
+            <thead><tr><th>Time</th><th>Actor</th><th>Role</th><th>Action</th><th>Target</th><th>Details</th></tr></thead>
+            <tbody>
+              {% for log in audit_logs %}
+              <tr>
+                <td>{{ log.created_at }}</td>
+                <td><strong>{{ log.actor }}</strong></td>
+                <td>{{ log.role }}</td>
+                <td><span class="badge Active">{{ log.action }}</span></td>
+                <td>{{ log.target }}</td>
+                <td>{{ log.details }}</td>
+              </tr>
+              {% else %}
+              <tr><td colspan="6" style="text-align:center;color:var(--muted);padding:20px;">No audit events recorded yet.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="tab-settings" class="tab-section">
+        <div class="card">
+          <h3>Global Platform Settings</h3>
+          <p class="sub">Super User only — Admins cannot access or modify these settings.</p>
+          <form method="post">
+            {{ csrf_input }}
+            <input type="hidden" name="action" value="save_settings">
+            <div class="form-row">
+              <input type="text" name="app_name" value="{{ settings_data.app_name }}" placeholder="Application Name" required>
+              <select name="allow_registrations">
+                <option value="Yes" {% if settings_data.allow_registrations == 'Yes' %}selected{% endif %}>Allow New Registrations: Yes</option>
+                <option value="No" {% if settings_data.allow_registrations == 'No' %}selected{% endif %}>Allow New Registrations: No</option>
+              </select>
+              <div></div>
+              <button type="submit" class="btn btn-orange">Save Settings</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function applyTheme(t) {
+      document.documentElement.setAttribute('data-theme', t);
+      localStorage.setItem('invoiceai_theme', t);
+      document.getElementById('themeBtn').textContent = t === 'dark' ? '☀️ Light Mode' : '🌙 Dark Mode';
+    }
+    function toggleTheme() {
+      applyTheme((document.documentElement.getAttribute('data-theme') || 'light') === 'light' ? 'dark' : 'light');
+    }
+    applyTheme(localStorage.getItem('invoiceai_theme') || 'light');
+
+    function showTab(name, btn) {
+      document.querySelectorAll('.tab-section').forEach(el => el.classList.remove('active'));
+      document.getElementById('tab-' + name).classList.add('active');
+      if (btn) {
+        document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
+        btn.classList.add('active');
+      }
+    }
+  </script>
+</body>
+</html>

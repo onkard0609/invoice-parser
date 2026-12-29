@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>InvoiceAI — Company Admin Dashboard</title>
+  <style>
+    :root, [data-theme="light"] {
+      --bg: #f6f7fb; --surface: #ffffff; --surface-2: #f9fafb; --border: #e5e7eb;
+      --text: #1f2937; --muted: #6b7280;
+      --orange: #f26522; --orange-hover: #d95314;
+      --teal: #3b7080; --teal-dark: #2c5663;
+      --green: #16a34a; --amber: #d97706; --red: #dc2626;
+      --nav-hover: #f3f4f6; --nav-active-bg: #fff4ed;
+      --ok-bg: #dcfce7; --ok-text: #166534;
+      --rem-bg: #fef3c7; --rem-text: #92400e;
+      --fail-bg: #fee2e2; --fail-text: #991b1b;
+      --chip-bg: #eff6ff; --chip-text: #1d4ed8;
+      --drop-bg: #f8fafc; --drop-border: #cbd5e1;
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+    }
+    [data-theme="dark"] {
+      --bg: #0b1120; --surface: #0f172a; --surface-2: #111827; --border: #1e293b;
+      --text: #f1f5f9; --muted: #94a3b8;
+      --orange: #2563eb; --orange-hover: #1d4ed8;
+      --teal: #1e3a5f; --teal-dark: #162d4c;
+      --green: #22c55e; --amber: #f59e0b; --red: #ef4444;
+      --nav-hover: #1e293b; --nav-active-bg: rgba(37, 99, 235, 0.18);
+      --ok-bg: rgba(34, 197, 94, 0.16); --ok-text: #86efac;
+      --rem-bg: rgba(245, 158, 11, 0.16); --rem-text: #fcd34d;
+      --fail-bg: rgba(239, 68, 68, 0.16); --fail-text: #fca5a5;
+      --chip-bg: rgba(37, 99, 235, 0.2); --chip-text: #93c5fd;
+      --drop-bg: rgba(37, 99, 235, 0.06); --drop-border: #334155;
+      --shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; display: flex; transition: background 0.2s, color 0.2s; }
+
+    /* Sidebar */
+    .sidebar { width: 248px; background: var(--surface); border-right: 1px solid var(--border); padding: 18px 14px; display: flex; flex-direction: column; flex-shrink: 0; }
+    .brand { display: flex; align-items: center; gap: 10px; padding: 4px 10px 18px; border-bottom: 1px solid var(--border); margin-bottom: 14px; }
+    .brand-icon { width: 34px; height: 34px; border-radius: 10px; background: var(--orange); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 16px; }
+    .brand-name { font-size: 18px; font-weight: 800; color: var(--text); }
+    .nav-label { font-size: 10px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.6px; padding: 10px 10px 5px; }
+    .nav-item { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 8px; color: var(--text); text-decoration: none; font-size: 13px; font-weight: 600; margin-bottom: 3px; cursor: pointer; border: none; background: transparent; width: 100%; text-align: left; }
+    .nav-item:hover { background: var(--nav-hover); }
+    .nav-item.active { background: var(--nav-active-bg); color: var(--orange); }
+    .sidebar-foot { margin-top: auto; padding-top: 14px; border-top: 1px solid var(--border); }
+    .logout-link { display: block; text-align: center; background: var(--fail-bg); color: var(--fail-text); border: 1px solid rgba(239, 68, 68, 0.35); padding: 9px 12px; border-radius: 8px; text-decoration: none; font-weight: 700; font-size: 13px; }
+
+    /* Main */
+    .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+    .topbar { background: var(--surface); border-bottom: 1px solid var(--border); padding: 14px 28px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+    .page-title h1 { font-size: 20px; font-weight: 800; }
+    .breadcrumb { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .topbar-right { display: flex; align-items: center; gap: 10px; font-size: 13px; flex-wrap: wrap; }
+    .role-badge { background: var(--chip-bg); color: var(--chip-text); padding: 5px 12px; border-radius: 20px; font-size: 11px; font-weight: 700; text-transform: uppercase; }
+    .theme-btn { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); padding: 6px 12px; border-radius: 8px; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .theme-btn:hover { border-color: var(--orange); }
+
+    .content { padding: 22px 28px; max-width: 1240px; width: 100%; }
+    .welcome { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px 22px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px; margin-bottom: 20px; box-shadow: var(--shadow); }
+    .welcome-left { display: flex; align-items: center; gap: 14px; }
+    .avatar { width: 46px; height: 46px; border-radius: 50%; background: var(--nav-active-bg); color: var(--orange); font-weight: 800; font-size: 18px; display: flex; align-items: center; justify-content: center; }
+    .welcome h2 { font-size: 17px; font-weight: 800; }
+    .welcome p { font-size: 13px; color: var(--muted); margin-top: 2px; }
+    .btn { padding: 9px 16px; border-radius: 8px; font-size: 13px; font-weight: 700; border: none; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; color: #fff; }
+    .btn-teal { background: var(--teal); } .btn-teal:hover { background: var(--teal-dark); }
+    .btn-orange { background: var(--orange); } .btn-orange:hover { background: var(--orange-hover); }
+
+    .kpi-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; margin-bottom: 20px; }
+    .kpi-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; box-shadow: var(--shadow); }
+    .kpi-icon { width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 15px; margin-bottom: 10px; color: #fff; }
+    .ic-orange { background: var(--orange); } .ic-green { background: var(--green); }
+    .ic-amber { background: #f59e0b; } .ic-red { background: var(--red); } .ic-teal { background: var(--teal); }
+    .kpi-label { font-size: 11px; color: var(--muted); font-weight: 700; text-transform: uppercase; }
+    .kpi-num { font-size: 24px; font-weight: 800; margin-top: 4px; }
+
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px 22px; margin-bottom: 18px; box-shadow: var(--shadow); overflow-x: auto; }
+    .card h3 { font-size: 16px; font-weight: 800; margin-bottom: 4px; }
+    .card p.sub { font-size: 12px; color: var(--muted); margin-bottom: 14px; }
+
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .filters { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; align-items: center; }
+    input, select { padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); color: var(--text); font-size: 13px; }
+    input:focus, select:focus { outline: none; border-color: var(--orange); }
+
+    .dropzone { border: 2px dashed var(--drop-border); background: var(--drop-bg); border-radius: 12px; padding: 28px; text-align: center; margin-bottom: 12px; cursor: pointer; transition: border-color 0.2s; }
+    .dropzone.dragover { border-color: var(--orange); background: var(--nav-active-bg); }
+    .progress-wrap { width: 100%; height: 8px; background: var(--surface-2); border-radius: 6px; overflow: hidden; margin-top: 10px; display: none; }
+    .progress-bar { height: 100%; width: 0%; background: var(--orange); transition: width 0.2s; }
+
+    .msg { background: var(--ok-bg); color: var(--ok-text); padding: 10px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; margin-bottom: 16px; }
+    .err { background: var(--fail-bg); color: var(--fail-text); padding: 10px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; margin-bottom: 16px; }
+
+    table { width: 100%; border-collapse: collapse; min-width: 520px; }
+    th, td { padding: 11px 12px; text-align: left; border-bottom: 1px solid var(--border); font-size: 13px; }
+    th { background: var(--surface-2); color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; }
+    .badge { padding: 4px 10px; border-radius: 12px; font-size: 11px; font-weight: 700; display: inline-block; }
+    .uploaded, .active { background: var(--ok-bg); color: var(--ok-text); }
+    .remaining { background: var(--rem-bg); color: var(--rem-text); }
+    .failed, .inactive { background: var(--fail-bg); color: var(--fail-text); }
+    .user-chip { background: var(--chip-bg); color: var(--chip-text); padding: 3px 9px; border-radius: 10px; font-size: 12px; font-weight: 600; }
+    .btn-sm { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); padding: 5px 10px; border-radius: 6px; font-size: 11px; font-weight: 700; cursor: pointer; text-decoration: none; }
+    .btn-del { background: var(--fail-bg); color: var(--fail-text); border: 1px solid rgba(239,68,68,0.35); padding: 5px 10px; border-radius: 6px; font-size: 11px; font-weight: 700; cursor: pointer; }
+    .pagination { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; font-size: 12px; color: var(--muted); }
+    .tab-section { display: none; }
+    .tab-section.active { display: block; }
+
+    /* Modal */
+    .modal-bg { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.45); align-items: center; justify-content: center; z-index: 999; padding: 16px; }
+    .modal-bg.open { display: flex; }
+    .modal { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 22px 24px; max-width: 480px; width: 100%; box-shadow: 0 18px 40px rgba(0,0,0,0.22); }
+    .modal h3 { margin-bottom: 12px; }
+    .modal-row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+
+    @media (max-width: 1024px) {
+      .kpi-grid { grid-template-columns: repeat(3, 1fr); }
+    }
+    @media (max-width: 768px) {
+      body { flex-direction: column; }
+      .sidebar { width: 100%; border-right: none; border-bottom: 1px solid var(--border); }
+      .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+      .grid-2 { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-icon">I</div>
+      <div class="brand-name">InvoiceAI</div>
+    </div>
+    <div class="nav-label">Company Admin</div>
+    <button type="button" class="nav-item active" data-tab="overview" onclick="showTab('overview', this)">📊 Dashboard</button>
+    <button type="button" class="nav-item" data-tab="employees" onclick="showTab('employees', this)">👥 Employee Management</button>
+    <button type="button" class="nav-item" data-tab="upload" onclick="showTab('upload', this)">⬆️ Upload Invoices</button>
+    <button type="button" class="nav-item" data-tab="invoices" onclick="showTab('invoices', this)">📄 All Company Invoices</button>
+    <button type="button" class="nav-item" data-tab="userwise" onclick="showTab('userwise', this)">👤 User-wise Invoices</button>
+    <button type="button" class="nav-item" data-tab="reports" onclick="showTab('reports', this)">📈 Reports &amp; Analytics</button>
+    <div class="nav-label">Account</div>
+    <button type="button" class="nav-item" data-tab="settings" onclick="showTab('settings', this)">⚙️ Company Settings</button>
+    <button type="button" class="nav-item" data-tab="profile" onclick="showTab('profile', this)">🪪 My Profile</button>
+    <div class="sidebar-foot">
+      <a href="/customer/logout/" class="logout-link">Logout</a>
+    </div>
+  </aside>
+
+  <div class="main">
+    <div class="topbar">
+      <div class="page-title">
+        <h1 id="page-heading">Company Admin Dashboard</h1>
+        <div class="breadcrumb">Dashboard / {{ company_info.display_name }} ({{ company_id }})</div>
+      </div>
+      <div class="topbar-right">
+        <button type="button" class="theme-btn" id="themeBtn" onclick="toggleTheme()">🌙 Dark Mode</button>
+        <span class="role-badge">{{ company_id }} · Admin</span>
+        <span>Signed in as <strong>{{ username }}</strong></span>
+      </div>
+    </div>
+
+    <div class="content">
+      <div class="welcome">
+        <div class="welcome-left">
+          <div class="avatar">{{ username[0]|upper }}</div>
+          <div>
+            <h2>Welcome Back, {{ username }}</h2>
+            <p>Managing <strong>{{ company_info.display_name }}</strong> · Real-time company invoice tracking &amp; employee analytics.</p>
+          </div>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <a href="/company-dashboard/export/?type=all" class="btn btn-teal">⬇ Export Excel</a>
+          <button type="button" class="btn btn-orange" onclick="showTab('upload', null)">+ Upload Invoices</button>
+        </div>
+      </div>
+
+      {% if message %}<div class="msg">{{ message }}</div>{% endif %}
+      {% if error %}<div class="err">{{ error }}</div>{% endif %}
+
+      <!-- 1. DASHBOARD OVERVIEW -->
+      <div id="tab-overview" class="tab-section active">
+        <div class="kpi-grid">
+          <div class="kpi-card"><div class="kpi-icon ic-orange">📄</div><div class="kpi-label">Total Invoices</div><div class="kpi-num" id="k-total">{{ counts.total }}</div></div>
+          <div class="kpi-card"><div class="kpi-icon ic-green">✓</div><div class="kpi-label">Uploaded</div><div class="kpi-num" id="k-uploaded">{{ counts.uploaded }}</div></div>
+          <div class="kpi-card"><div class="kpi-icon ic-amber">⏳</div><div class="kpi-label">Remaining</div><div class="kpi-num" id="k-remaining">{{ counts.remaining }}</div></div>
+          <div class="kpi-card"><div class="kpi-icon ic-red">!</div><div class="kpi-label">Failed</div><div class="kpi-num" id="k-failed">{{ counts.failed }}</div></div>
+          <div class="kpi-card"><div class="kpi-icon ic-teal">♻</div><div class="kpi-label">Duplicate</div><div class="kpi-num" id="k-dup">{{ counts.duplicate }}</div></div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <h3>Employee-Wise Upload Statistics</h3>
+            <table>
+              <thead><tr><th>Employee</th><th>Total</th><th>Uploaded</th><th>Remaining</th><th>Failed/Dup</th></tr></thead>
+              <tbody>
+                {% for e in emp_stats %}
+                <tr><td><span class="user-chip">{{ e.label }}</span></td><td>{{ e.total }}</td><td>{{ e.uploaded }}</td><td>{{ e.remaining }}</td><td>{{ e.failed + e.duplicate }}</td></tr>
+                {% else %}<tr><td colspan="5" style="text-align:center;color:var(--muted);">No uploads yet.</td></tr>{% endfor %}
+              </tbody>
+            </table>
+          </div>
+          <div class="card">
+            <h3>Recent Invoice Activity</h3>
+            <table>
+              <thead><tr><th>File</th><th>By</th><th>Status</th></tr></thead>
+              <tbody id="recent-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. EMPLOYEE MANAGEMENT -->
+      <div id="tab-employees" class="tab-section">
+        <div class="card">
+          <h3>Employee Management ({{ employees|length }})</h3>
+          <p class="sub">Verified domain for auto-registration: <strong>{{ company_info.verified_domain or 'Not configured yet' }}</strong></p>
+          <div class="filters">
+            <input type="text" id="emp-search" placeholder="Search employee..." oninput="filterEmployees()">
+            <select id="emp-status-filter" onchange="filterEmployees()">
+              <option value="ALL">All Statuses</option>
+              <option value="Active">Active</option>
+              <option value="Inactive">Inactive</option>
+            </select>
+          </div>
+          <table>
+            <thead><tr><th>Username</th><th>Email</th><th>Role</th><th>Invoices</th><th>Joined</th><th>Status</th><th>Action</th></tr></thead>
+            <tbody id="emp-tbody">
+              {% for emp in employees %}
+              <tr data-name="{{ emp.username|lower }}" data-status="{{ 'Active' if emp.is_active else 'Inactive' }}">
+                <td><strong>{{ emp.username }}</strong></td>
+                <td>{{ emp.email }}</td>
+                <td>{{ emp.role }}</td>
+                <td>{{ emp.invoice_count }}</td>
+                <td>{{ emp.created_at }}</td>
+                <td><span class="badge {{ 'active' if emp.is_active else 'inactive' }}">{{ 'Active' if emp.is_active else 'Inactive' }}</span></td>
+                <td style="display:flex;gap:6px;flex-wrap:wrap;">
+                  {% if emp.role == 'user' %}
+                  <form method="post" style="display:inline;">
+                    {{ csrf_input }}
+                    <input type="hidden" name="action" value="toggle_employee">
+                    <input type="hidden" name="target_username" value="{{ emp.username }}">
+                    <input type="hidden" name="new_active" value="{{ '0' if emp.is_active else '1' }}">
+                    <button type="submit" class="btn-sm">{{ 'Deactivate' if emp.is_active else 'Activate' }}</button>
+                  </form>
+                  {% endif %}
+                  <button type="button" class="btn-sm" onclick="openUserWise('{{ emp.username }}')">History</button>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 3. UPLOAD INVOICES -->
+      <div id="tab-upload" class="tab-section">
+        <div class="card">
+          <h3>Upload Invoices for {{ company_id }}</h3>
+          <p class="sub">Supports PDF, XLS, XLSX, CSV, PNG, JPG, JPEG, WEBP, DOC, DOCX, TXT, XML. Duplicates are checked instantly before queuing.</p>
+          <form id="comp-upload-form" method="post" enctype="multipart/form-data">
+            {{ csrf_input }}
+            <input type="hidden" name="action" value="upload">
+            <div class="dropzone" id="dropzone" onclick="document.getElementById('fileInput').click()">
+              <p style="font-size:15px;font-weight:700;">Drag &amp; drop invoice files here, or click to browse</p>
+              <p style="font-size:12px;color:var(--muted);margin-top:4px;">Files are auto-prefixed as <code>PORTAL_{{ company_id }}_{{ username }}_...</code></p>
+              <input type="file" id="fileInput" name="invoice_files" multiple required style="display:none;" onchange="showSelectedFiles()">
+            </div>
+            <div id="selected-files" style="font-size:12px;color:var(--muted);margin-bottom:10px;"></div>
+            <button type="submit" class="btn btn-orange">Upload for {{ company_id }} →</button>
+            <span id="up-msg" style="margin-left:10px;font-size:13px;font-weight:600;color:var(--ok-text);"></span>
+            <div class="progress-wrap" id="progWrap"><div class="progress-bar" id="progBar"></div></div>
+          </form>
+        </div>
+      </div>
+
+      <!-- 4. ALL COMPANY INVOICES -->
+      <div id="tab-invoices" class="tab-section">
+        <div class="card">
+          <h3>All Company Invoices</h3>
+          <p class="sub">Live status updates every 1 second. Search, filter, inspect, download, or delete.</p>
+          <div class="filters">
+            <input type="text" id="f-search" placeholder="Search filename..." oninput="page=1;renderInvoices()">
+            <select id="f-emp" onchange="page=1;renderInvoices()"><option value="ALL">All Employees</option></select>
+            <select id="f-status" onchange="page=1;renderInvoices()">
+              <option value="ALL">All Statuses</option>
+              <option value="Uploaded">Uploaded</option>
+              <option value="Remaining">Remaining</option>
+              <option value="Failed">Failed</option>
+              <option value="Duplicate">Duplicate</option>
+            </select>
+            <input type="date" id="f-from" onchange="page=1;renderInvoices()" title="From date">
+            <input type="date" id="f-to" onchange="page=1;renderInvoices()" title="To date">
+            <button type="button" class="btn-sm" onclick="resetFilters()">Reset</button>
+          </div>
+          <table>
+            <thead><tr><th>File Name</th><th>Uploaded By</th><th>Status</th><th>Last Updated</th><th>Actions</th></tr></thead>
+            <tbody id="inv-tbody"></tbody>
+          </table>
+          <div class="pagination">
+            <span id="page-info">Showing 0 invoices</span>
+            <div style="display:flex;gap:8px;">
+              <button type="button" class="btn-sm" onclick="prevPage()">← Prev</button>
+              <button type="button" class="btn-sm" onclick="nextPage()">Next →</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 5. USER-WISE INVOICES -->
+      <div id="tab-userwise" class="tab-section">
+        <div class="card">
+          <h3>User-wise Invoice Monitoring</h3>
+          <p class="sub">Select an employee from <strong>{{ company_id }}</strong> to view their exact counts and upload history.</p>
+          <div class="filters">
+            <select id="uw-select" onchange="renderUserWise()">
+              <option value="">-- Select Employee --</option>
+            </select>
+          </div>
+          <div class="kpi-grid" id="uw-kpis" style="margin-top:10px;">
+            <div class="kpi-card"><div class="kpi-label">Total</div><div class="kpi-num" id="uw-total">0</div></div>
+            <div class="kpi-card"><div class="kpi-label">Uploaded</div><div class="kpi-num" id="uw-uploaded">0</div></div>
+            <div class="kpi-card"><div class="kpi-label">Remaining</div><div class="kpi-num" id="uw-remaining">0</div></div>
+            <div class="kpi-card"><div class="kpi-label">Failed</div><div class="kpi-num" id="uw-failed">0</div></div>
+            <div class="kpi-card"><div class="kpi-label">Duplicate</div><div class="kpi-num" id="uw-dup">0</div></div>
+          </div>
+          <table>
+            <thead><tr><th>File Name</th><th>Status</th><th>Last Updated</th><th>Action</th></tr></thead>
+            <tbody id="uw-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 6. REPORTS & ANALYTICS -->
+      <div id="tab-reports" class="tab-section">
+        <div class="card" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+          <div>
+            <h3>Reports &amp; Excel Exports</h3>
+            <p class="sub" style="margin-bottom:0;">Export live company-specific database records to Excel.</p>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;">
+            <a href="/company-dashboard/export/?type=all" class="btn btn-teal">⬇ Complete Report (.xlsx)</a>
+            <a href="/company-dashboard/export/?type=failed" class="btn btn-orange">⬇ Failed &amp; Duplicate (.xlsx)</a>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="card">
+            <h3>Daily Report (Last 14 Days)</h3>
+            <table>
+              <thead><tr><th>Date</th><th>Total</th><th>Uploaded</th><th>Failed/Dup</th></tr></thead>
+              <tbody>
+                {% for d in daily_stats %}<tr><td>{{ d.label }}</td><td>{{ d.total }}</td><td>{{ d.uploaded }}</td><td>{{ d.failed + d.duplicate }}</td></tr>
+                {% else %}<tr><td colspan="4" style="text-align:center;color:var(--muted);">No data yet.</td></tr>{% endfor %}
+              </tbody>
+            </table>
+          </div>
+          <div class="card">
+            <h3>Monthly Report</h3>
+            <table>
+              <thead><tr><th>Month</th><th>Total</th><th>Uploaded</th><th>Failed/Dup</th></tr></thead>
+              <tbody>
+                {% for m in monthly_stats %}<tr><td>{{ m.label }}</td><td>{{ m.total }}</td><td>{{ m.uploaded }}</td><td>{{ m.failed + m.duplicate }}</td></tr>
+                {% else %}<tr><td colspan="4" style="text-align:center;color:var(--muted);">No data yet.</td></tr>{% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- 7. COMPANY SETTINGS -->
+      <div id="tab-settings" class="tab-section">
+        <div class="card">
+          <h3>Company Settings</h3>
+          <p class="sub">ID: <strong>{{ company_info.company_id }}</strong> · Plan: <strong>{{ company_info.plan }}</strong> · Status: <strong>{{ company_info.status }}</strong></p>
+          <form method="post" style="display:grid;grid-template-columns:1fr 1fr;gap:14px;max-width:680px;">
+            {{ csrf_input }}
+            <input type="hidden" name="action" value="save_company_settings">
+            <div><label style="font-size:12px;font-weight:700;display:block;margin-bottom:4px;">Company Name</label><input type="text" name="display_name" value="{{ company_info.display_name }}" style="width:100%;" required></div>
+            <div><label style="font-size:12px;font-weight:700;display:block;margin-bottom:4px;">Verified Email Domain</label><input type="text" name="verified_domain" value="{{ company_info.verified_domain }}" placeholder="e.g. company-a.com" style="width:100%;"></div>
+            <div style="grid-column:span 2;"><label style="font-size:12px;font-weight:700;display:block;margin-bottom:4px;">Notification Email</label><input type="email" name="notify_email" value="{{ company_info.notify_email }}" placeholder="admin@company-a.com" style="width:100%;"></div>
+            <div><button type="submit" class="btn btn-orange">Save Company Settings</button></div>
+          </form>
+        </div>
+      </div>
+
+      <!-- 8. MY PROFILE -->
+      <div id="tab-profile" class="tab-section">
+        <div class="card" style="max-width:540px;">
+          <h3>My Profile</h3>
+          <div class="modal-row"><span>Username</span><strong>{{ username }}</strong></div>
+          <div class="modal-row"><span>Role</span><strong>{{ role }}</strong></div>
+          <div class="modal-row"><span>Assigned Company</span><strong>{{ company_info.display_name }} ({{ company_id }})</strong></div>
+          <div class="modal-row"><span>Theme Preference</span><strong id="prof-theme">light</strong></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Details Modal -->
+  <div class="modal-bg" id="detailModal" onclick="if(event.target===this)this.classList.remove('open')">
+    <div class="modal">
+      <h3>Invoice Details</h3>
+      <div class="modal-row"><span>File Name</span><strong id="m-name" style="word-break:break-all;text-align:right;max-width:65%;"></strong></div>
+      <div class="modal-row"><span>Uploaded By</span><strong id="m-user"></strong></div>
+      <div class="modal-row"><span>Status</span><strong id="m-status"></strong></div>
+      <div class="modal-row"><span>Last Updated</span><strong id="m-date"></strong></div>
+      <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:16px;">
+        <a id="m-dl" href="#" class="btn btn-teal" style="padding:7px 14px;font-size:12px;">⬇ Download</a>
+        <button type="button" class="btn-sm" onclick="document.getElementById('detailModal').classList.remove('open')">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /* Global Theme Sync across all portals & browser tabs */
+    function applyTheme(t) {
+      document.documentElement.setAttribute('data-theme', t);
+      localStorage.setItem('invoiceai_theme', t);
+      const btn = document.getElementById('themeBtn');
+      if (btn) btn.textContent = t === 'dark' ? '☀️ Light Mode' : '🌙 Dark Mode';
+      const pt = document.getElementById('prof-theme');
+      if (pt) pt.textContent = t === 'dark' ? 'Dark Mode' : 'Light Mode';
+    }
+    function toggleTheme() {
+      applyTheme((document.documentElement.getAttribute('data-theme') || 'light') === 'light' ? 'dark' : 'light');
+    }
+    applyTheme(localStorage.getItem('invoiceai_theme') || 'light');
+    window.addEventListener('storage', (e) => {
+      if (e.key === 'invoiceai_theme' && e.newValue) applyTheme(e.newValue);
+    });
+
+    /* Navigation */
+    const headings = {
+      overview: 'Company Admin Dashboard', employees: 'Employee Management',
+      upload: 'Upload Invoices', invoices: 'All Company Invoices',
+      userwise: 'User-wise Invoices', reports: 'Reports & Analytics',
+      settings: 'Company Settings', profile: 'My Profile'
+    };
+    function showTab(name, btn) {
+      document.querySelectorAll('.tab-section').forEach(el => el.classList.remove('active'));
+      document.getElementById('tab-' + name).classList.add('active');
+      document.getElementById('page-heading').textContent = headings[name] || 'Company Admin Dashboard';
+      document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
+      const activeBtn = btn || document.querySelector(`.nav-item[data-tab="${name}"]`);
+      if (activeBtn) activeBtn.classList.add('active');
+    }
+
+    /* Employee table filter */
+    function filterEmployees() {
+      const q = (document.getElementById('emp-search').value || '').toLowerCase();
+      const st = document.getElementById('emp-status-filter').value;
+      document.querySelectorAll('#emp-tbody tr').forEach(tr => {
+        const matchQ = !q || tr.dataset.name.includes(q);
+        const matchS = st === 'ALL' || tr.dataset.status === st;
+        tr.style.display = (matchQ && matchS) ? '' : 'none';
+      });
+    }
+
+    /* Drag & drop upload */
+    const dz = document.getElementById('dropzone');
+    const fi = document.getElementById('fileInput');
+    dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('dragover'); });
+    dz.addEventListener('dragleave', () => dz.classList.remove('dragover'));
+    dz.addEventListener('drop', e => {
+      e.preventDefault(); dz.classList.remove('dragover');
+      fi.files = e.dataTransfer.files;
+      showSelectedFiles();
+    });
+    function showSelectedFiles() {
+      const list = Array.from(fi.files).map(f => `${f.name} (${(f.size/1024).toFixed(1)} KB)`).join(', ');
+      document.getElementById('selected-files').textContent = list ? `Selected: ${list}` : '';
+    }
+
+    /* Live invoice state + pagination + user-wise */
+    let allSubmissions = [];
+    let page = 1;
+    const perPage = 10;
+
+    function resetFilters() {
+      ['f-search', 'f-from', 'f-to'].forEach(id => document.getElementById(id).value = '');
+      document.getElementById('f-emp').value = 'ALL';
+      document.getElementById('f-status').value = 'ALL';
+      page = 1; renderInvoices();
+    }
+
+    function openUserWise(u) {
+      showTab('userwise', null);
+      document.getElementById('uw-select').value = u;
+      renderUserWise();
+    }
+
+    function renderUserWise() {
+      const u = document.getElementById('uw-select').value;
+      const rows = u ? allSubmissions.filter(s => (s.uploaded_by || 'unknown') === u) : [];
+      document.getElementById('uw-total').textContent = rows.length;
+      document.getElementById('uw-uploaded').textContent = rows.filter(r => r.status === 'Uploaded').length;
+      document.getElementById('uw-remaining').textContent = rows.filter(r => r.status === 'Remaining').length;
+      document.getElementById('uw-failed').textContent = rows.filter(r => r.status === 'Failed').length;
+      document.getElementById('uw-dup').textContent = rows.filter(r => r.status === 'Duplicate').length;
+      document.getElementById('uw-tbody').innerHTML = rows.map(i => `
+        <tr>
+          <td>${i.name}</td>
+          <td><span class="badge ${i.status_class}">${i.status}</span></td>
+          <td>${i.updated}</td>
+          <td><a class="btn-sm" href="/company-dashboard/download/?filename=${encodeURIComponent(i.name)}">Download</a></td>
+        </tr>
+      `).join('') || '<tr><td colspan="4" style="text-align:center;color:var(--muted);">Select an employee to view their history.</td></tr>';
+    }
+
+    function openModal(item) {
+      document.getElementById('m-name').textContent = item.name;
+      document.getElementById('m-user').textContent = item.uploaded_by || 'unknown';
+      document.getElementById('m-status').textContent = item.status;
+      document.getElementById('m-date').textContent = item.updated;
+      document.getElementById('m-dl').href = `/company-dashboard/download/?filename=${encodeURIComponent(item.name)}`;
+      document.getElementById('detailModal').classList.add('open');
+    }
+
+    function getFilteredInvoices() {
+      const q = (document.getElementById('f-search').value || '').toLowerCase();
+      const emp = document.getElementById('f-emp').value;
+      const st = document.getElementById('f-status').value;
+      const df = document.getElementById('f-from').value;
+      const dt = document.getElementById('f-to').value;
+      return allSubmissions.filter(i => {
+        if (q && !i.name.toLowerCase().includes(q)) return false;
+        if (emp !== 'ALL' && (i.uploaded_by || 'unknown') !== emp) return false;
+        if (st !== 'ALL' && i.status !== st) return false;
+        const d = (i.updated || '').slice(0, 10);
+        if (df && d < df) return false;
+        if (dt && d > dt) return false;
+        return true;
+      });
+    }
+
+    function prevPage() { if (page > 1) { page--; renderInvoices(); } }
+    function nextPage() {
+      const total = getFilteredInvoices().length;
+      if (page * perPage < total) { page++; renderInvoices(); }
+    }
+
+    function renderInvoices() {
+      document.getElementById('k-total').textContent = allSubmissions.length;
+      document.getElementById('k-uploaded').textContent = allSubmissions.filter(r => r.status === 'Uploaded').length;
+      document.getElementById('k-remaining').textContent = allSubmissions.filter(r => r.status === 'Remaining').length;
+      document.getElementById('k-failed').textContent = allSubmissions.filter(r => r.status === 'Failed').length;
+      document.getElementById('k-dup').textContent = allSubmissions.filter(r => r.status === 'Duplicate').length;
+
+      document.getElementById('recent-tbody').innerHTML = allSubmissions.slice(0, 6).map(i => `
+        <tr><td>${i.name.slice(0, 28)}</td><td><span class="user-chip">${i.uploaded_by || 'unknown'}</span></td><td><span class="badge ${i.status_class}">${i.status}</span></td></tr>
+      `).join('') || '<tr><td colspan="3" style="text-align:center;color:var(--muted);">No invoices yet.</td></tr>';
+
+      const users = [...new Set(allSubmissions.map(s => s.uploaded_by || 'unknown'))].sort();
+      const fe = document.getElementById('f-emp');
+      const curFe = fe.value;
+      fe.innerHTML = '<option value="ALL">All Employees</option>' + users.map(u => `<option value="${u}">${u}</option>`).join('');
+      fe.value = users.includes(curFe) ? curFe : 'ALL';
+
+      const uw = document.getElementById('uw-select');
+      const curUw = uw.value;
+      uw.innerHTML = '<option value="">-- Select Employee --</option>' + users.map(u => `<option value="${u}">${u}</option>`).join('');
+      if (users.includes(curUw)) uw.value = curUw;
+
+      const filtered = getFilteredInvoices();
+      const start = (page - 1) * perPage;
+      const rows = filtered.slice(start, start + perPage);
+      document.getElementById('page-info').textContent = `Showing ${rows.length} of ${filtered.length} invoices (Page ${page})`;
+
+      document.getElementById('inv-tbody').innerHTML = rows.map(i => `
+        <tr>
+          <td>${i.name}</td>
+          <td><span class="user-chip">${i.uploaded_by || 'unknown'}</span></td>
+          <td><span class="badge ${i.status_class}">${i.status}</span></td>
+          <td>${i.updated}</td>
+          <td style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="btn-sm" onclick='openModal(${JSON.stringify(i).replace(/'/g, "&#39;")})'>View</button>
+            <a class="btn-sm" href="/company-dashboard/download/?filename=${encodeURIComponent(i.name)}">Download</a>
+            <button type="button" class="btn-del" onclick="delFile('${i.name.replace(/'/g, "\\'")}')">Delete</button>
+          </td>
+        </tr>
+      `).join('') || '<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:20px;">No invoices match your filters.</td></tr>';
+      renderUserWise();
+    }
+
+    function getCsrf() {
+      const el = document.querySelector('input[name="csrfmiddlewaretoken"]');
+      return el ? el.value : '';
+    }
+
+    async function delFile(name) {
+      if (!confirm(`Delete "${name}"?`)) return;
+      const fd = new FormData();
+      fd.append('filename', name);
+      fd.append('csrfmiddlewaretoken', getCsrf());
+      const res = await fetch('/customer/delete/', { method: 'POST', body: fd });
+      if (res.ok) refreshLive();
+    }
+
+    async function refreshLive() {
+      try {
+        const res = await fetch('/customer/status/', { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+        allSubmissions = data.submissions || [];
+        renderInvoices();
+      } catch (e) {}
+    }
+
+    document.getElementById('comp-upload-form').addEventListener('submit', e => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const wrap = document.getElementById('progWrap');
+      const bar = document.getElementById('progBar');
+      wrap.style.display = 'block'; bar.style.width = '20%';
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', '/company-dashboard/', true);
+      xhr.upload.onprogress = ev => { if (ev.lengthComputable) bar.style.width = Math.round((ev.loaded / ev.total) * 100) + '%'; };
+      xhr.onload = async () => {
+        bar.style.width = '100%';
+        e.target.reset();
+        document.getElementById('selected-files').textContent = '';
+        document.getElementById('up-msg').textContent = 'Files uploaded! Updating live status...';
+        await refreshLive();
+        setTimeout(() => { wrap.style.display = 'none'; bar.style.width = '0%'; }, 800);
+      };
+      xhr.send(fd);
+    });
+
+    refreshLive();
+    setInterval(refreshLive, 1000);
+  </script>
+</body>
+</html>

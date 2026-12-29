@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>InvoiceAI — Admin Operations Dashboard</title>
+  <style>
+    :root, [data-theme="light"] {
+      --bg: #f6f7fb; --surface: #ffffff; --surface-2: #f9fafb; --border: #e5e7eb;
+      --text: #1f2937; --muted: #6b7280;
+      --orange: #f26522; --orange-hover: #d95314;
+      --teal: #3b7080; --teal-dark: #2c5663;
+      --green: #16a34a; --amber: #d97706; --red: #dc2626;
+      --nav-hover: #f3f4f6; --nav-active-bg: #fff4ed;
+      --ok-bg: #dcfce7; --ok-text: #166534;
+      --rem-bg: #fef3c7; --rem-text: #92400e;
+      --fail-bg: #fee2e2; --fail-text: #991b1b;
+      --chip-bg: #e0f2fe; --chip-text: #0369a1;
+    }
+    [data-theme="dark"] {
+      --bg: #0b1120; --surface: #0f172a; --surface-2: #111827; --border: #1e293b;
+      --text: #f1f5f9; --muted: #94a3b8;
+      --orange: #2563eb; --orange-hover: #1d4ed8;
+      --teal: #1e3a5f; --teal-dark: #162d4c;
+      --green: #22c55e; --amber: #f59e0b; --red: #ef4444;
+      --nav-hover: #1e293b; --nav-active-bg: rgba(37, 99, 235, 0.18);
+      --ok-bg: rgba(34, 197, 94, 0.16); --ok-text: #86efac;
+      --rem-bg: rgba(245, 158, 11, 0.16); --rem-text: #fcd34d;
+      --fail-bg: rgba(239, 68, 68, 0.16); --fail-text: #fca5a5;
+      --chip-bg: rgba(37, 99, 235, 0.2); --chip-text: #93c5fd;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; display: flex; transition: background 0.2s, color 0.2s; }
+
+    .sidebar { width: 240px; background: var(--surface); border-right: 1px solid var(--border); padding: 20px 14px; display: flex; flex-direction: column; flex-shrink: 0; }
+    .brand { display: flex; align-items: center; gap: 10px; padding: 4px 10px 20px; border-bottom: 1px solid var(--border); margin-bottom: 18px; }
+    .brand-icon { width: 34px; height: 34px; border-radius: 10px; background: var(--orange); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 16px; }
+    .brand-name { font-size: 18px; font-weight: 800; color: var(--text); }
+    .nav-label { font-size: 10px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.6px; padding: 10px 10px 6px; }
+    .nav-item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; color: var(--text); text-decoration: none; font-size: 13px; font-weight: 600; margin-bottom: 4px; cursor: pointer; border: none; background: transparent; width: 100%; text-align: left; }
+    .nav-item:hover { background: var(--nav-hover); }
+    .nav-item.active { background: var(--nav-active-bg); color: var(--orange); }
+    .sidebar-foot { margin-top: auto; padding-top: 16px; border-top: 1px solid var(--border); }
+    .logout-link { display: block; text-align: center; background: var(--fail-bg); color: var(--fail-text); border: 1px solid rgba(239, 68, 68, 0.35); padding: 9px 12px; border-radius: 8px; text-decoration: none; font-weight: 700; font-size: 13px; }
+
+    .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+    .topbar { background: var(--surface); border-bottom: 1px solid var(--border); padding: 14px 28px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+    .page-title h1 { font-size: 20px; font-weight: 800; }
+    .breadcrumb { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .topbar-right { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+    .role-badge { background: var(--chip-bg); color: var(--chip-text); padding: 5px 12px; border-radius: 20px; font-size: 11px; font-weight: 700; text-transform: uppercase; }
+    .theme-btn { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); padding: 6px 12px; border-radius: 8px; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .theme-btn:hover { border-color: var(--orange); }
+
+    .content { padding: 24px 28px; max-width: 1180px; width: 100%; }
+    .welcome { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px 22px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px; margin-bottom: 20px; box-shadow: 0 1px 2px rgba(0,0,0,0.03); }
+    .welcome-left { display: flex; align-items: center; gap: 14px; }
+    .avatar { width: 46px; height: 46px; border-radius: 50%; background: var(--chip-bg); color: var(--chip-text); font-weight: 800; font-size: 18px; display: flex; align-items: center; justify-content: center; }
+    .welcome h2 { font-size: 17px; font-weight: 800; }
+    .welcome p { font-size: 13px; color: var(--muted); margin-top: 2px; }
+    .welcome-actions { display: flex; gap: 10px; }
+    .btn { padding: 9px 16px; border-radius: 8px; font-size: 13px; font-weight: 700; border: none; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; color: #fff; }
+    .btn-teal { background: var(--teal); }
+    .btn-teal:hover { background: var(--teal-dark); }
+    .btn-orange { background: var(--orange); }
+    .btn-orange:hover { background: var(--orange-hover); }
+
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 22px; }
+    .kpi-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px; box-shadow: 0 1px 2px rgba(0,0,0,0.03); }
+    .kpi-icon { width: 38px; height: 38px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 17px; margin-bottom: 12px; color: #fff; }
+    .ic-orange { background: var(--orange); }
+    .ic-teal { background: var(--teal); }
+    .ic-green { background: var(--green); }
+    .ic-amber { background: #f59e0b; }
+    .kpi-label { font-size: 12px; color: var(--muted); font-weight: 600; }
+    .kpi-num { font-size: 24px; font-weight: 800; margin-top: 4px; }
+    .kpi-sub { font-size: 11px; color: var(--muted); font-weight: 600; margin-top: 6px; }
+
+    .grid-2 { display: grid; grid-template-columns: 1.3fr 1fr; gap: 18px; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px 22px; margin-bottom: 20px; box-shadow: 0 1px 2px rgba(0,0,0,0.03); }
+    .card h3 { font-size: 16px; font-weight: 800; margin-bottom: 12px; }
+
+    .qa-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .qa-card { border: 1px solid var(--border); border-radius: 10px; padding: 14px; display: flex; gap: 12px; align-items: flex-start; cursor: pointer; background: var(--surface-2); text-decoration: none; color: var(--text); }
+    .qa-card:hover { border-color: var(--orange); }
+    .qa-title { font-size: 13px; font-weight: 700; }
+    .qa-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+    .act-item { display: flex; gap: 10px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: 12px; }
+    .act-item:last-child { border-bottom: none; }
+    .badge { padding: 3px 9px; border-radius: 10px; font-size: 11px; font-weight: 700; }
+    .Open, .remaining { background: var(--rem-bg); color: var(--rem-text); }
+    .Resolved, .Active, .uploaded { background: var(--ok-bg); color: var(--ok-text); }
+    .Escalated, .Suspended, .failed { background: var(--fail-bg); color: var(--fail-text); }
+
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 11px 12px; text-align: left; border-bottom: 1px solid var(--border); font-size: 13px; }
+    th { background: var(--surface-2); color: var(--muted); font-size: 11px; text-transform: uppercase; font-weight: 700; }
+
+    .form-row { display: grid; grid-template-columns: 1fr 1fr 1fr auto; gap: 10px; margin-bottom: 12px; }
+    input, select { padding: 9px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); color: var(--text); font-size: 13px; }
+    .btn-sm { padding: 5px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 11px; font-weight: 700; cursor: pointer; }
+    .msg { background: var(--ok-bg); color: var(--ok-text); padding: 10px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; margin-bottom: 14px; }
+    .err { background: var(--fail-bg); color: var(--fail-text); padding: 10px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; margin-bottom: 14px; }
+    .tab-section { display: none; }
+    .tab-section.active { display: block; }
+  </style>
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-icon">I</div>
+      <div class="brand-name">InvoiceAI</div>
+    </div>
+    <div class="nav-label">Operations Menu</div>
+    <button type="button" class="nav-item active" onclick="showTab('overview', this)">📊 Dashboard</button>
+    <button type="button" class="nav-item" onclick="showTab('tickets', this)">🎫 Support Tickets</button>
+    <button type="button" class="nav-item" onclick="showTab('compadmins', this)">👥 Company Admins</button>
+    <button type="button" class="nav-item" onclick="showTab('companies', this)">🏢 Companies</button>
+    <a href="/" class="nav-item">⚙️ Batch Console</a>
+    <a href="/customer/" class="nav-item">⬆️ Upload Portal</a>
+    <div class="sidebar-foot">
+      <a href="/customer/logout/" class="logout-link">Logout</a>
+    </div>
+  </aside>
+
+  <div class="main">
+    <div class="topbar">
+      <div class="page-title">
+        <h1>Admin Dashboard</h1>
+        <div class="breadcrumb">Dashboard / Operations / Monitoring</div>
+      </div>
+      <div class="topbar-right">
+        <button type="button" class="theme-btn" id="themeBtn" onclick="toggleTheme()">🌙 Dark Mode</button>
+        <span class="role-badge">Admin · Operations</span>
+        <span>Signed in as <strong>{{ username }}</strong></span>
+      </div>
+    </div>
+
+    <div class="content">
+      <div class="welcome">
+        <div class="welcome-left">
+          <div class="avatar">{{ username[0]|upper }}</div>
+          <div>
+            <h2>Welcome Back, {{ username }}</h2>
+            <p>Manage Company Admins, monitor companies, and resolve or escalate support tickets.</p>
+          </div>
+        </div>
+        <div class="welcome-actions">
+          <a href="/" class="btn btn-teal">Batch Console</a>
+          <a href="/customer/" class="btn btn-orange">Upload Portal</a>
+        </div>
+      </div>
+
+      {% if message %}<div class="msg">{{ message }}</div>{% endif %}
+      {% if error %}<div class="err">{{ error }}</div>{% endif %}
+
+      <div id="tab-overview" class="tab-section active">
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-icon ic-orange">🎫</div>
+            <div class="kpi-label">Open Tickets</div>
+            <div class="kpi-num">{{ open_tickets }}</div>
+            <div class="kpi-sub">{{ tickets|length }} total logged</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-icon ic-amber">⏳</div>
+            <div class="kpi-label">Remaining Invoices</div>
+            <div class="kpi-num">{{ counts.remaining }}</div>
+            <div class="kpi-sub">{{ counts.uploaded }} uploaded</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-icon ic-teal">👥</div>
+            <div class="kpi-label">Company Admins</div>
+            <div class="kpi-num">{{ comp_admin_count }}</div>
+            <div class="kpi-sub">{{ users|length }} total users</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-icon ic-green">🏢</div>
+            <div class="kpi-label">Active Companies</div>
+            <div class="kpi-num">{{ active_companies }}</div>
+            <div class="kpi-sub">{{ pending_companies }} pending approval</div>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <h3>Quick Actions</h3>
+            <div class="qa-grid">
+              <div class="qa-card" onclick="showTab('compadmins', null)">
+                <div><div class="qa-title">👤 Create Company Admin</div><div class="qa-sub">Assign a manager to a company</div></div>
+              </div>
+              <div class="qa-card" onclick="showTab('companies', null)">
+                <div><div class="qa-title">🏢 View Companies</div><div class="qa-sub">Monitor status &amp; plans</div></div>
+              </div>
+              <div class="qa-card" onclick="showTab('tickets', null)">
+                <div><div class="qa-title">🎫 Support Tickets</div><div class="qa-sub">Resolve or escalate issues</div></div>
+              </div>
+              <a href="/" class="qa-card">
+                <div><div class="qa-title">⚙️ Batch Console</div><div class="qa-sub">Exports &amp; Master Excel</div></div>
+              </a>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Recent Invoice Activity</h3>
+            {% for s in submissions[:6] %}
+            <div class="act-item">
+              <span class="badge {{ s.status_class }}">{{ s.status }}</span>
+              <span><strong>{{ s.company }}</strong> — {{ s.name[:28] }}</span>
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+
+      <div id="tab-compadmins" class="tab-section">
+        <div class="card">
+          <h3>Create Company Admin Account</h3>
+          <form method="post">
+            {{ csrf_input }}
+            <input type="hidden" name="action" value="create_company_admin">
+            <div class="form-row">
+              <input type="text" name="new_username" placeholder="Username (e.g. comp_b_admin)" required>
+              <input type="password" name="new_password" placeholder="Password" required>
+              <input type="text" name="new_company" placeholder="Company ID (e.g. Company_B)" required>
+              <button type="submit" class="btn btn-orange">+ Assign</button>
+            </div>
+          </form>
+        </div>
+        <div class="card">
+          <h3>All Company Users &amp; Admins</h3>
+          <table>
+            <thead><tr><th>Username</th><th>Role</th><th>Company ID</th><th>Created</th></tr></thead>
+            <tbody>
+              {% for u in users %}
+              <tr><td><strong>{{ u.username }}</strong></td><td>{{ u.role }}</td><td>{{ u.company_id }}</td><td>{{ u.created_at }}</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="tab-companies" class="tab-section">
+        <div class="card">
+          <h3>Registered Companies</h3>
+          <table>
+            <thead><tr><th>Company ID</th><th>Name</th><th>Plan</th><th>Status</th></tr></thead>
+            <tbody>
+              {% for c in companies %}
+              <tr><td><strong>{{ c.company_id }}</strong></td><td>{{ c.display_name }}</td><td>{{ c.plan }}</td><td><span class="badge {{ c.status }}">{{ c.status }}</span></td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="tab-tickets" class="tab-section">
+        <div class="card">
+          <h3>Log New Support Ticket</h3>
+          <form method="post">
+            {{ csrf_input }}
+            <input type="hidden" name="action" value="create_ticket">
+            <div class="form-row">
+              <select name="company_id">
+                {% for c in companies %}<option value="{{ c.company_id }}">{{ c.company_id }}</option>{% endfor %}
+              </select>
+              <input type="text" name="subject" placeholder="Issue summary..." required style="grid-column: span 2;">
+              <button type="submit" class="btn btn-orange">+ Log Ticket</button>
+            </div>
+          </form>
+        </div>
+        <div class="card">
+          <h3>Support Ticket Queue</h3>
+          <table>
+            <thead><tr><th>ID</th><th>Company</th><th>Subject</th><th>Status</th><th>Action</th></tr></thead>
+            <tbody>
+              {% for t in tickets %}
+              <tr>
+                <td>#{{ t.id }}</td>
+                <td>{{ t.company_id }}</td>
+                <td>{{ t.subject }}</td>
+                <td><span class="badge {{ t.status }}">{{ t.status }}</span></td>
+                <td>
+                  <form method="post" style="display:inline;">
+                    {{ csrf_input }}
+                    <input type="hidden" name="action" value="update_ticket">
+                    <input type="hidden" name="ticket_id" value="{{ t.id }}">
+                    <input type="hidden" name="new_status" value="Resolved">
+                    <button type="submit" class="btn-sm">Resolve</button>
+                  </form>
+                  <form method="post" style="display:inline;">
+                    {{ csrf_input }}
+                    <input type="hidden" name="action" value="update_ticket">
+                    <input type="hidden" name="ticket_id" value="{{ t.id }}">
+                    <input type="hidden" name="new_status" value="Escalated">
+                    <button type="submit" class="btn-sm">Escalate</button>
+                  </form>
+                </td>
+              </tr>
+              {% else %}
+              <tr><td colspan="5" style="text-align:center;color:var(--muted);padding:20px;">No support tickets yet.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function applyTheme(t) {
+      document.documentElement.setAttribute('data-theme', t);
+      localStorage.setItem('invoiceai_theme', t);
+      document.getElementById('themeBtn').textContent = t === 'dark' ? '☀️ Light Mode' : '🌙 Dark Mode';
+    }
+    function toggleTheme() {
+      applyTheme((document.documentElement.getAttribute('data-theme') || 'light') === 'light' ? 'dark' : 'light');
+    }
+    applyTheme(localStorage.getItem('invoiceai_theme') || 'light');
+
+    function showTab(name, btn) {
+      document.querySelectorAll('.tab-section').forEach(el => el.classList.remove('active'));
+      document.getElementById('tab-' + name).classList.add('active');
+      if (btn) {
+        document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
+        btn.classList.add('active');
+      }
+    }
+  </script>
+</body>
+</html>

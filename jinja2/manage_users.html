@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>InvoiceAI — Manage Users & Companies</title>
+  <style>
+    :root {
+      --bg: #f6f7fb; --surface: #ffffff; --border: #e5e7eb;
+      --text: #1f2937; --muted: #6b7280;
+      --orange: #f26522; --orange-hover: #d95314;
+      --purple: #7c3aed; --red: #dc2626; --blue: #2563eb;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; display: flex; }
+
+    .sidebar { width: 240px; background: var(--surface); border-right: 1px solid var(--border); padding: 20px 14px; display: flex; flex-direction: column; flex-shrink: 0; }
+    .brand { display: flex; align-items: center; gap: 10px; padding: 4px 10px 20px; border-bottom: 1px solid var(--border); margin-bottom: 18px; }
+    .brand-icon { width: 34px; height: 34px; border-radius: 10px; background: var(--orange); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 16px; }
+    .brand-name { font-size: 18px; font-weight: 800; }
+    .nav-label { font-size: 10px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.6px; padding: 0 10px 8px; }
+    .nav-item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; color: #374151; text-decoration: none; font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+    .nav-item:hover { background: #f3f4f6; }
+    .nav-item.active { background: #fff4ed; color: var(--orange); }
+    .sidebar-foot { margin-top: auto; padding-top: 16px; border-top: 1px solid var(--border); }
+    .logout-link { display: block; text-align: center; background: #fef2f2; color: var(--red); border: 1px solid #fecaca; padding: 9px 12px; border-radius: 8px; text-decoration: none; font-weight: 700; font-size: 13px; }
+    .logout-link:hover { background: #fee2e2; }
+
+    .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+    .topbar { background: var(--surface); border-bottom: 1px solid var(--border); padding: 14px 28px; display: flex; justify-content: space-between; align-items: center; }
+    .page-title h1 { font-size: 20px; font-weight: 800; }
+    .breadcrumb { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .role-badge { background: #f3e8ff; color: var(--purple); padding: 5px 12px; border-radius: 20px; font-size: 11px; font-weight: 700; text-transform: uppercase; }
+
+    .content { padding: 24px 28px; max-width: 1080px; width: 100%; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 22px 24px; margin-bottom: 20px; box-shadow: 0 1px 2px rgba(0,0,0,0.03); }
+    .card h3 { font-size: 16px; font-weight: 800; margin-bottom: 4px; }
+    .card p.sub { font-size: 13px; color: var(--muted); margin-bottom: 16px; }
+    .form-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 14px; }
+    input, select { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid #d1d5db; background: #f9fafb; color: var(--text); font-size: 13px; }
+    input:focus, select:focus { outline: none; border-color: var(--orange); background: #fff; }
+    .btn-orange { background: var(--orange); color: #fff; border: none; padding: 10px 20px; border-radius: 8px; font-weight: 700; cursor: pointer; font-size: 13px; }
+    .btn-orange:hover { background: var(--orange-hover); }
+    .btn-del { background: #fef2f2; color: var(--red); border: 1px solid #fecaca; padding: 5px 12px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .btn-del:hover { background: #fee2e2; }
+    .msg { display: inline-block; margin-left: 12px; background: #dcfce7; color: #166534; padding: 8px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; }
+    .err { display: inline-block; margin-left: 12px; background: #fee2e2; color: #991b1b; padding: 8px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; }
+
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+    th, td { padding: 12px 14px; text-align: left; border-bottom: 1px solid var(--border); font-size: 13px; }
+    th { background: #f9fafb; color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; }
+    .badge { padding: 3px 10px; border-radius: 12px; font-size: 11px; font-weight: 700; background: #dbeafe; color: #1d4ed8; }
+  </style>
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-icon">I</div>
+      <div class="brand-name">InvoiceAI</div>
+    </div>
+    <div class="nav-label">Main Menu</div>
+    <a href="/super-dashboard/" class="nav-item">📊 Super Dashboard</a>
+    <a href="/customer/manage-users/" class="nav-item active">👥 Manage Users</a>
+    <a href="/" class="nav-item">⚙️ Batch / Export Console</a>
+    <a href="/customer/" class="nav-item">⬆️ Upload Portal</a>
+    <div class="sidebar-foot">
+      <a href="/customer/logout/" class="logout-link">Logout</a>
+    </div>
+  </aside>
+
+  <div class="main">
+    <div class="topbar">
+      <div class="page-title">
+        <h1>Manage Users &amp; Companies</h1>
+        <div class="breadcrumb">Super User / Access Control</div>
+      </div>
+      <span class="role-badge">Super User · KAN</span>
+    </div>
+
+    <div class="content">
+      <div class="card">
+        <h3>Create User / Company Account</h3>
+        <p class="sub">Only Super Users can create or remove Admins, Company Admins, and Company Users.</p>
+        <form method="post">
+          {{ csrf_input }}
+          <input type="hidden" name="action" value="create">
+          <div class="form-grid">
+            <input type="text" name="new_username" placeholder="Username (e.g. comp_b_user)" required>
+            <input type="password" name="new_password" placeholder="Password" required>
+            <select name="new_role">
+              <option value="user">user</option>
+              <option value="company_admin">company_admin</option>
+              <option value="admin">admin</option>
+              <option value="super_user">super_user</option>
+            </select>
+            <input type="text" name="new_company" placeholder="Company ID (e.g. Company_B)" required>
+          </div>
+          <button type="submit" class="btn-orange">+ Add Account</button>
+          {% if message %}<span class="msg">{{ message }}</span>{% endif %}
+          {% if error %}<span class="err">{{ error }}</span>{% endif %}
+        </form>
+      </div>
+
+      <div class="card">
+        <h3>All Accounts ({{ users|length }})</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>Username</th>
+              <th>Role</th>
+              <th>Company ID</th>
+              <th>Created</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for u in users %}
+            <tr>
+              <td><strong>{{ u.username }}</strong></td>
+              <td><span class="badge">{{ u.role }}</span></td>
+              <td>{{ u.company_id }}</td>
+              <td>{{ u.created_at }}</td>
+              <td>
+                {% if u.username != username %}
+                <form method="post" style="display:inline;" onsubmit="return confirm('Delete {{ u.username }}?');">
+                  {{ csrf_input }}
+                  <input type="hidden" name="action" value="delete">
+                  <input type="hidden" name="target_username" value="{{ u.username }}">
+                  <button type="submit" class="btn-del">Delete</button>
+                </form>
+                {% else %}
+                <span style="color: var(--muted); font-size: 12px;">Current</span>
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

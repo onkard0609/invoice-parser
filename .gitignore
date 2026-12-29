@@ -6,3 +6,20 @@ output/
 .env
 db.sqlite3
 invoice.zip
+# InvoiceAI databases and runtime files
+*.db
+*.sqlite3
+email_state.json
+
+# Uploaded and processed invoices
+incoming_invoices/
+processed/
+failed/
+skipped/
+needs_password/
+media/
+uploads/
+
+# Environment and secret files
+.env.*
+!.env.example

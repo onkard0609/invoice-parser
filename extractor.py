@@ -1,487 +1,435 @@
-﻿import ast
-import re
+﻿import re
+import json
+import email
+from email import policy
+from pathlib import Path
 from typing import Dict, List, Any
-from langdetect import detect, DetectorFactory
+import pandas as pd
+import pdfplumber
 
-DetectorFactory.seed = 0
+# Lazy-load EasyOCR readers per script group so startup stays fast
+_EASYOCR_READERS: Dict[str, Any] = {}
 
-ILLEGAL_EXCEL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+def get_easyocr_reader(lang_group: str = "latin"):
+    """
+    EasyOCR cannot mix certain scripts (e.g., ja and hi/mr) in one Reader.
+    Supported groups: 'latin' (en, de, es, fr), 'ja' (ja, en), 'devanagari' (mr, hi, en).
+    """
+    if lang_group not in _EASYOCR_READERS:
+        import easyocr
+        if lang_group == "ja":
+            langs = ["ja", "en"]
+        elif lang_group == "devanagari":
+            langs = ["mr", "hi", "en"]
+        else:
+            langs = ["en", "de", "es", "fr"]
+        _EASYOCR_READERS[lang_group] = easyocr.Reader(langs, gpu=False)
+    return _EASYOCR_READERS[lang_group]
+
+
+def _detect_lang_group_from_name(file_name: str) -> str:
+    lower = file_name.lower()
+    if any(k in lower for k in ("japanese", "japan", "請求書", "_ja_", "-ja-")) or re.search(r"[\u3040-\u30ff\u4e00-\u9faf]", file_name):
+        return "ja"
+    if any(k in lower for k in ("marathi", "hindi", "devanagari", "_mr_", "_hi_")) or re.search(r"[\u0900-\u097f]", file_name):
+        return "devanagari"
+    return "latin"
+
+
+IMAGE_EXTS = {
+    ".png", ".jpg", ".jpeg", ".jpe", ".jfif", ".webp",
+    ".bmp", ".tif", ".tiff", ".gif", ".heic", ".avif",
+}
+TEXT_EXTS = {
+    ".txt", ".md", ".markdown", ".log", ".rtf",
+    ".json", ".xml", ".html", ".htm", ".eml",
+}
+SPREADSHEET_EXTS = {".xlsx", ".xls", ".xlsm", ".ods"}
+DELIMITED_EXTS = {".csv", ".tsv"}
+WORD_EXTS = {".docx", ".doc"}
+SUPPORTED_EXTS = {".pdf"} | IMAGE_EXTS | TEXT_EXTS | SPREADSHEET_EXTS | DELIMITED_EXTS | WORD_EXTS
+
 GSTIN_RE = re.compile(r"\b\d{2}[A-Z]{5}\d{4}[A-Z]{1}[A-Z\d]{1}Z[A-Z\d]{1}\b", re.IGNORECASE)
 EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 DATE_RE = re.compile(
-    r"\b(?:(?:0?[1-9]|[12]\d|3[01])[-/\.](?:0?[1-9]|1[0-2])[-/\.](?:19|20)?\d{2}|(?:19|20)\d{2}[-/\.](?:0?[1-9]|1[0-2])[-/\.](?:0?[1-9]|[12]\d|3[01])|(?:0?[1-9]|[12]\d|3[01])[-\s](?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*[-\s,]*(?:19|20)?\d{2})\b",
-    re.IGNORECASE,
-)
-# Matches both US/Indian (1,03,840.00 / 1,180.00) and European (362,95 / 1.234,56) decimals
-AMOUNT_NUM_RE = re.compile(r"\d{1,3}(?:[.,]\d{2,3})*[.,]\d{2}(?!\d)|\d+[.,]\d{2}(?!\d)")
-MULTI_SPACE_SPLIT_RE = re.compile(r"\s{2,}|\t+")
-
-INV_FALLBACK_PATTERNS = [
-    re.compile(r"\b(?:invoice|inv|bill|receipt|memo|note|challan|facture|rechnung|factura)\s*(?:no\.?|number|num|#|nr\.?)\s*[:#\-]?\s*([A-Za-z0-9][A-Za-z0-9/\-_]{1,28})", re.IGNORECASE),
-    re.compile(r"\b([A-Z0-9]{1,6}[-/][A-Z0-9]{2,10}[-/][A-Z0-9]{1,10}(?:[-/][A-Z0-9]{1,8})?)\b"),
-    re.compile(r"\b(\d{4}/[A-Za-z0-9]+/\d+(?:[-/]\d+)?)\b"),
-    re.compile(r"\b(?:INV|PFI|PRO|BILL|EX|TAX|CM|CN|DN|REC|REF|EST|QTN|FAC|RECH|DOC)[-/][A-Z0-9]{2,14}(?:[-/][A-Z0-9]{1,14})*\b", re.IGNORECASE),
-    re.compile(r"\b(\d{2,4}[-/]\d{2,10}(?:[-/]\d{1,6})?)\b"),
-]
-
-COMPANY_HINT_RE = re.compile(
-    r"\b(?:private limited|pvt\.?\s*ltd\.?|limited|ltd\.?|llp|inc\.?|corp\.?|company|co\.|gmbh|sarl|s\.?r\.?l\.?|s\.?l\.?|solutions?|consultancy|technologies|services|enterprises|infocom|workspace|comercial)\b",
-    re.IGNORECASE,
-)
-TITLE_SKIP_RE = re.compile(
-    r"^(?:tax invoice|proforma invoice|performa invoice|invoice|credit note|debit note|fattura|facture|rechnung|factura|original for recipient|duplicate for supplier|triplicate|page \d+)",
-    re.IGNORECASE,
-)
-TRAILING_TITLE_RE = re.compile(
-    r"\s+(?:FATTURA|FACTURE|RECHNUNG|FACTURA|TAX INVOICE|PROFORMA INVOICE|CREDIT MEMO|COMMERCIAL INVOICE|STATEMENT OF FEES|Name\s*:.*|Invoice\s*No.*|Dated.*|Date.*|Phone.*|Email.*)$",
+    r"\b(?:(?:0?[1-9]|[12]\d|3[01])[-/\.](?:0?[1-9]|1[0-2])[-/\.](?:19|20)?\d{2}|"
+    r"(?:19|20)\d{2}[-/\.](?:0?[1-9]|1[0-2])[-/\.](?:0?[1-9]|[12]\d|3[01])|"
+    r"(?:19|20)\d{2}年\d{1,2}月\d{1,2}日|"
+    r"(?:0?[1-9]|[12]\d|3[01])[-\s](?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*[-\s,]*(?:19|20)?\d{2}|"
+    r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+(?:0?[1-9]|[12]\d|3[01]),?\s+(?:19|20)?\d{2})\b",
     re.IGNORECASE,
 )
 
-LANGUAGE_NAMES = {
-    "en": "English", "fr": "French", "de": "German", "es": "Spanish",
-    "it": "Italian", "pt": "Portuguese", "nl": "Dutch", "ru": "Russian",
-    "zh-cn": "Chinese", "zh-tw": "Chinese", "ja": "Japanese", "ko": "Korean",
-    "ar": "Arabic", "hi": "Hindi", "mr": "Marathi", "gu": "Gujarati",
-    "ta": "Tamil", "te": "Telugu", "kn": "Kannada", "bn": "Bengali",
+# Split multiple key-value pairs on the same line (pipes, tabs, or 2+ spaces)
+MULTI_KV_SPLIT_RE = re.compile(r"\s*\|\s*|\s{2,}|\t+")
+
+# Unicode-safe Label: Value (supports standard ':' and full-width '：')
+KV_COLON_RE = re.compile(r"^([^\s:：|][^\n:：|]{0,40}?)\s*[:：]\s*(.+)$")
+
+# Unicode-safe Label + Amount (supports currency symbol before OR after the number)
+CURRENCY_TOKEN = r"(?:₹|INR|USD|EUR|GBP|JPY|CHF|CAD|AUD|AED|SAR|SGD|\$|€|£|¥)"
+TRAILING_AMOUNT_RE = re.compile(
+    rf"^([^\n|]{{1,45}}?)\s*[\|:：]?\s*"
+    rf"(?:{CURRENCY_TOKEN}\s*)?"
+    rf"(\d{{1,3}}(?:[.,]\d{{2,3}})*(?:[.,]\d{{2}})?|\d+(?:[.,]\d{{2}})?)"
+    rf"(?:\s*{CURRENCY_TOKEN})?\s*$",
+    re.IGNORECASE,
+)
+
+# Normalize common multilingual labels to consistent Excel column names
+CANONICAL_MAP = {
+    # Invoice Number
+    "invoice_no": "Invoice_No",
+    "invoice_number": "Invoice_No",
+    "rechnungs_nr": "Invoice_No",
+    "rechnungsnummer": "Invoice_No",
+    "no_factura": "Invoice_No",
+    "n_facture": "Invoice_No",
+    "n_d_avoir": "Invoice_No",
+    "請求書番号": "Invoice_No",
+    "बीजक_क्रमांक": "Invoice_No",
+    "चलन_क्रमांक": "Invoice_No",
+    "चालान_संख्या": "Invoice_No",
+    # Invoice Date
+    "invoice_date": "Invoice_Date",
+    "date": "Invoice_Date",
+    "datum": "Invoice_Date",
+    "rechnungsdatum": "Invoice_Date",
+    "fecha": "Invoice_Date",
+    "発行日": "Invoice_Date",
+    "दिनांक": "Invoice_Date",
+    # Due Date
+    "due_date": "Due_Date",
+    "fällig_am": "Due_Date",
+    "echéance": "Due_Date",
+    "échéance": "Due_Date",
+    "お支払期限": "Due_Date",
+    # Subtotal
+    "subtotal": "Subtotal",
+    "sub_total": "Subtotal",
+    "nettobetrag": "Subtotal",
+    "zwischensumme": "Subtotal",
+    "montant_ht": "Subtotal",
+    "total_ht": "Subtotal",
+    "sous_total": "Subtotal",
+    "小計_税抜": "Subtotal",
+    "小計": "Subtotal",
+    "उप_योग": "Subtotal",
+    # Tax
+    "tax": "Tax_Amount",
+    "gst": "Tax_Amount",
+    "gst_18": "Tax_Amount",
+    "igst": "Tax_Amount",
+    "mwst_19": "Tax_Amount",
+    "mwst": "Tax_Amount",
+    "umsatzsteuer_19": "Tax_Amount",
+    "tva": "Tax_Amount",
+    "tva_20": "Tax_Amount",
+    "iva": "Tax_Amount",
+    "iva_21": "Tax_Amount",
+    "消費税_10": "Tax_Amount",
+    "消費税": "Tax_Amount",
+    # Total
+    "total": "Total_Amount",
+    "total_amount": "Total_Amount",
+    "grand_total": "Total_Amount",
+    "gesamtbetrag": "Total_Amount",
+    "total_ttc": "Total_Amount",
+    "total_a_pagar": "Total_Amount",
+    "合計金額_jpy": "Total_Amount",
+    "合計金額": "Total_Amount",
+    "ご請求金額_税込": "Total_Amount",
+    "एकूण_रक्कम": "Total_Amount",
+    "कुल_राशि": "Total_Amount",
 }
 
-CANONICAL_LABELS = {
-    "Invoice_No": [
-        "invoice no.", "invoice no", "invoice number", "invoice #", "inv no", "inv #",
-        "bill no", "bill number", "credit note no", "credit memo no", "receipt no",
-        "challan no", "doc no", "document no", "reference no", "ref no",
-        "बिल क्रमांक", "बीजक संख्या", "क्रमांक", "इनवॉइस नंबर", "इनव्हॉईस क्रमांक",
-        "ભરતિયા નંબર", "બિલ નંબર", "விலைப்பட்டியல் எண்", "பில் எண்",
-        "facture n°", "n° de facture", "numéro de facture",
-        "rechnungsnummer", "rechnung nr", "rechnungs-nr",
-        "número de factura", "nº de factura", "factura no",
-    ],
-    "Invoice_Date": [
-        "invoice date", "dated", "bill date", "issue date", "date of issue", "date",
-        "दिनांक", "तारीख", "बिल दिनांक", "તારીખ", "தேதி",
-        "date de facture", "rechnungsdatum", "datum", "fecha de factura", "fecha",
-    ],
-    "Due_Date": [
-        "due date", "payment due", "pay by",
-        "देय तिथि", "अंतिम तिथि", "देय दिनांक", "ચૂકવણીની તારીખ", "செலுத்த வேண்டிய தேதி",
-        "date d'échéance", "échéance", "fälligkeitsdatum", "zahlbar bis",
-        "fecha de vencimiento", "vencimiento",
-    ],
-    "Subtotal": [
-        "subtotal", "sub total", "sub-total", "taxable value", "taxable amount",
-        "उप-योग", "उप योग", "उपएकूण", "करयोग्य मूल्य", "இடைத் தொகை",
-        "sous-total", "total ht", "zwischensumme", "nettobetrag",
-        "base imponible", "subtotale", "imponibile",
-    ],
-    "Tax_Amount": [
-        "total tax amount", "total tax", "tax amount", "add: cgst", "add: sgst",
-        "cgst on sales", "sgst on sales", "igst", "cgst", "sgst",
-        "vat", "sales tax", "tva", "mwst.", "mwst", "ust", "iva", "impuesto",
-        "कर राशि", "एकूण कर", "જીએસટી", "வரித் தொகை",
-    ],
-    "Total_Amount": [
-        "total amount after tax", "grand total", "total amount payable", "total amount",
-        "amount due", "total payable", "net payable", "amount payable",
-        "balance due", "invoice total", "total due", "total",
-        "कुल राशि", "कुल देय", "एकूण रक्कम", "एकूण देय", "કુલ રકમ", "மொத்தத் தொகை",
-        "montant total", "total ttc", "gesamtbetrag", "endbetrag", "importe total",
-    ],
-    "Vendor_Name": [
-        "invoice by", "billed by", "from", "seller", "supplier", "issued by", "vendor",
-        "विक्रेता", "प्रेषक", "વિક્રેતા", "விற்பனையாளர்", "fournisseur", "lieferant", "proveedor",
-    ],
-    "Customer_Name": [
-        "buyer (bill to)", "billing details", "billed to", "bill to", "invoice to",
-        "rechnungsempfänger", "fatturato a", "facturé à", "facturar a",
-        "m/s", "customer detail", "customer", "buyer", "client",
-        "ship to", "credited to", "ग्राहक", "खरीदार", "ગ્રાહક", "வாடிக்கையாளர்",
-        "kunde", "cliente",
-    ],
-}
 
-BAD_INV_WORDS = {"date", "dated", "no", "number", "invoice", "bill", "tax", "pan", "gstin", "total", "page"}
+def _clean_header(raw_key: str) -> str:
+    """Preserve Unicode letters/digits + Devanagari combining marks and map known labels."""
+    key = re.sub(r"[\*`_]+", "", str(raw_key)).strip(" :：|-_.")
+    cleaned = re.sub(r"[^\w\u0900-\u097f]+", "_", key, flags=re.UNICODE).strip("_")
+    if not cleaned:
+        return "Field"
+    return CANONICAL_MAP.get(cleaned.lower(), cleaned)
 
 
-def clean_for_excel(value: Any) -> str:
-    if value is None:
-        return ""
-    return ILLEGAL_EXCEL_CHARS_RE.sub("", str(value)).strip()
-
-
-def to_float(x: str) -> float:
-    s = str(x).strip()
-    if "," in s and "." in s:
-        if s.rfind(",") > s.rfind("."):
-            s = s.replace(".", "").replace(",", ".")
-        else:
-            s = s.replace(",", "")
-    elif "," in s:
-        # European decimal comma (e.g. 362,95) vs Indian/US thousands comma
-        parts = s.split(",")
-        if len(parts[-1]) == 2:
-            s = s.replace(",", ".")
-        else:
-            s = s.replace(",", "")
-    try:
-        return float(s)
-    except ValueError:
-        return 0.0
-
-
-def fmt_amount(val: float) -> str:
-    return f"{val:,.2f}"
-
-
-def extract_only_amount(raw_val: str, full_text: str = "", allow_doc_fallback: bool = False) -> str:
-    text = DATE_RE.sub(" ", str(raw_val or ""))
-    nums = AMOUNT_NUM_RE.findall(text)
-    if not nums and allow_doc_fallback and full_text:
-        clean_doc = DATE_RE.sub(" ", full_text)
-        nums = AMOUNT_NUM_RE.findall(clean_doc)
-    if not nums:
-        return ""
-    return max(nums, key=to_float)
-
-
-def is_valid_tax(val: str) -> bool:
-    if not val or "@" in val or "[" in val:
-        return False
-    s = val.strip()
-    if GSTIN_RE.search(s):
-        return False
-    if len(s) >= 8 and s[:2].isalpha() and s[2:].isdigit():
-        return False
-    return bool(AMOUNT_NUM_RE.search(s) or any(ch.isdigit() for ch in s))
-
-
-def clean_invoice_no(raw_val: str, detected_dates: List[str]) -> str:
-    val = str(raw_val or "").strip()
+def _add_kv(result: Dict[str, Any], raw_key: str, raw_val: str):
+    key = _clean_header(raw_key)
+    val = re.sub(r"[\*`]+", "", str(raw_val)).strip()
     if not val:
-        return ""
-    val = re.split(r"\s+(?:PAN|GSTIN|Date|Dated|Invoice\s*Date|Due\s*Date|State|Code)\b", val, maxsplit=1, flags=re.IGNORECASE)[0]
-    val = val.strip(" :-_.,#")
-    if not val or val.lower() in BAD_INV_WORDS or val in detected_dates:
-        return ""
-    if re.match(r"^[A-Za-z]-\d{2,4}$", val):
-        return ""
-    if not any(ch.isdigit() for ch in val):
-        return ""
-    return val
+        return
+    if key not in result or result[key] in ("", "-"):
+        result[key] = val
+    elif val not in str(result[key]):
+        idx = 2
+        while f"{key}_{idx}" in result:
+            idx += 1
+        result[f"{key}_{idx}"] = val
 
 
-def clean_party_name(val: str) -> str:
-    if not val:
-        return ""
-    s = re.split(r"\b(?:Invoice\s*No|Invoice\s*Date|Due\s*Date|Dated|GSTIN|PAN|Phone|Email|E-Mail|Address)\b", val, maxsplit=1, flags=re.IGNORECASE)[0]
-    s = s.strip(" :,-_.\t")
-    if s.lower() in {"invoice by", "invoice to", "buyer", "customer", "detail", "details", "shipping details", "billing details", ""}:
-        return ""
-    return s
+def _read_text_with_fallback(file_path: Path) -> str:
+    for enc in ("utf-8", "utf-8-sig", "cp1252", "latin-1"):
+        try:
+            return file_path.read_text(encoding=enc)
+        except Exception:
+            continue
+    return file_path.read_text(encoding="utf-8", errors="ignore")
 
 
-def detect_document_language(text: str) -> str:
-    if not text:
-        return "English"
-    for ch in text:
-        code = ord(ch)
-        if 0x0900 <= code <= 0x097F:
-            return "Hindi/Marathi (Devanagari)"
-        if 0x0B80 <= code <= 0x0BFF:
-            return "Tamil"
-        if 0x0A80 <= code <= 0x0AFF:
-            return "Gujarati"
-        if 0x0C00 <= code <= 0x0C7F:
-            return "Telugu"
-        if 0x0C80 <= code <= 0x0CFF:
-            return "Kannada"
-    try:
-        cleaned = re.sub(r"[\d\W_]+", " ", text).strip()
-        if len(cleaned) >= 15:
-            code = detect(cleaned).lower()
-            return LANGUAGE_NAMES.get(code, code.upper())
-    except Exception:
-        pass
-    return "English"
+def _strip_html(html_text: str) -> str:
+    text = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", html_text, flags=re.DOTALL | re.IGNORECASE)
+    text = re.sub(r"<br\s*/?>|</p>|</tr>|</li>|</div>|</h\d>", "\n", text, flags=re.IGNORECASE)
+    text = re.sub(r"<[^>]+>", " ", text)
+    return re.sub(r"[ \t]+", " ", text)
 
 
-def classify_invoice_type(lines: List[str]) -> str:
-    header = " ".join(lines[:15]).lower()
-    if any(k in header for k in ["credit note", "credit memo", "क्रेडिट नोट", "avoir"]):
-        return "Credit Note"
-    if any(k in header for k in ["debit note", "डेबिट नोट"]):
-        return "Debit Note"
-    if any(k in header for k in ["proforma", "performa", "estimate", "quotation", "प्रोफॉर्मा", "प्रोफार्मा"]):
-        return "Proforma Invoice"
-    if any(k in header for k in ["timesheet", "consulting", "hours worked", "milestone"]):
-        return "Consulting / Timesheet Invoice"
-    if any(k in header for k in ["rent", "lease", "भाडे", "किराया"]):
-        return "Rent Invoice"
-    if any(k in header for k in ["tax invoice", "gst invoice", "कर बीजक", "facture", "rechnung", "factura"]):
-        return "Tax Invoice"
-    return "Standard Invoice"
+def _extract_easyocr_text(item) -> str:
+    """Safely handle EasyOCR returning 2-tuples (bbox, text) or 3-tuples (bbox, text, conf)."""
+    if isinstance(item, (list, tuple)) and len(item) >= 2:
+        return str(item[1]).strip()
+    return str(item).strip()
 
 
-def normalize_key(raw_key: str) -> str:
-    key_low = raw_key.lower().strip(" :#.-_\t")
-    if "gstin" in key_low or "uin" in key_low:
-        return clean_for_excel(raw_key)
-    for canonical, aliases in CANONICAL_LABELS.items():
-        for alias in aliases:
-            if key_low == alias:
-                return canonical
-    for canonical, aliases in CANONICAL_LABELS.items():
-        for alias in aliases:
-            if len(alias) >= 4 and alias in key_low:
-                return canonical
-    return clean_for_excel(raw_key)
+def _is_pure_number(text: str) -> bool:
+    stripped = re.sub(r"[\s.,\-₹€£¥$]", "", text)
+    return stripped.isdigit()
 
 
-def unpack_block_lines(blocks: List[Dict[str, Any]]) -> List[str]:
+def extract_all_lines(file_path: Path) -> List[str]:
+    """Extract every word/line/table row from any supported file format offline."""
+    ext = file_path.suffix.lower()
     lines: List[str] = []
-    for b in blocks:
-        raw_val = b.get("text", "") if isinstance(b, dict) else b
-        if isinstance(raw_val, list):
-            parts = [str(x) for x in raw_val]
-        else:
-            txt = str(raw_val)
-            if txt.strip().startswith("[") and txt.strip().endswith("]"):
-                try:
-                    parsed = ast.literal_eval(txt)
-                    parts = [str(x) for x in parsed] if isinstance(parsed, list) else txt.splitlines()
-                except Exception:
-                    parts = txt.splitlines()
-            else:
-                parts = txt.splitlines()
-        for ln in parts:
-            cl = clean_for_excel(ln)
-            if cl:
-                lines.append(cl)
+    lang_group = _detect_lang_group_from_name(file_path.name)
+
+    if ext == ".pdf":
+        with pdfplumber.open(str(file_path)) as pdf:
+            for page in pdf.pages:
+                page_text = (page.extract_text() or "").strip()
+                if page_text:
+                    for ln in page_text.splitlines():
+                        if ln.strip():
+                            lines.append(ln.strip())
+                else:
+                    import numpy as np
+                    img = page.to_image(resolution=250).original
+                    reader = get_easyocr_reader(lang_group)
+                    for item in reader.readtext(np.array(img), detail=1, paragraph=True):
+                        text = _extract_easyocr_text(item)
+                        if text:
+                            lines.append(text)
+
+                tables = page.extract_tables() or []
+                for t in tables:
+                    for row in t:
+                        cells = [str(c).replace("\n", " ").strip() for c in row if c and str(c).strip()]
+                        if cells:
+                            joined = " | ".join(cells)
+                            if joined not in lines:
+                                lines.append(joined)
+
+    elif ext in IMAGE_EXTS:
+        reader = get_easyocr_reader(lang_group)
+        results = reader.readtext(str(file_path), detail=1, paragraph=True)
+        for item in results:
+            text = _extract_easyocr_text(item)
+            if text:
+                lines.append(text)
+
+    elif ext == ".docx":
+        import docx
+        d = docx.Document(str(file_path))
+        for sec in d.sections:
+            for p in sec.header.paragraphs:
+                if p.text.strip():
+                    lines.append(p.text.strip())
+        for p in d.paragraphs:
+            if p.text.strip():
+                lines.append(p.text.strip())
+        for table in d.tables:
+            for row in table.rows:
+                cells = [c.text.replace("\n", " ").strip() for c in row.cells if c.text.strip()]
+                if cells:
+                    lines.append(" | ".join(cells))
+        for sec in d.sections:
+            for p in sec.footer.paragraphs:
+                if p.text.strip():
+                    lines.append(p.text.strip())
+
+    elif ext == ".doc":
+        raw = file_path.read_text(encoding="latin-1", errors="ignore")
+        lines = [ln.strip() for ln in re.findall(r"[ -~]{3,}", raw) if ln.strip()]
+
+    elif ext in SPREADSHEET_EXTS:
+        sheets = pd.read_excel(file_path, sheet_name=None)
+        for sheet_name, df in sheets.items():
+            lines.append(f"[SHEET] {sheet_name}")
+            df = df.fillna("")
+            lines.append(" | ".join(map(str, df.columns)))
+            for row in df.values:
+                vals = [str(v).strip() for v in row if str(v).strip()]
+                if vals:
+                    lines.append(" | ".join(vals))
+
+    elif ext in DELIMITED_EXTS:
+        sep = "\t" if ext == ".tsv" else ","
+        df = pd.read_csv(file_path, sep=sep).fillna("")
+        lines.append(" | ".join(map(str, df.columns)))
+        for row in df.values:
+            vals = [str(v).strip() for v in row if str(v).strip()]
+            if vals:
+                lines.append(" | ".join(vals))
+
+    elif ext in {".html", ".htm", ".xml"}:
+        text = _strip_html(_read_text_with_fallback(file_path))
+        lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+
+    elif ext == ".json":
+        raw = _read_text_with_fallback(file_path)
+        try:
+            obj = json.loads(raw)
+            formatted = json.dumps(obj, indent=2, ensure_ascii=False)
+            lines = [ln.strip() for ln in formatted.splitlines() if ln.strip()]
+        except Exception:
+            lines = [ln.strip() for ln in raw.splitlines() if ln.strip()]
+
+    elif ext == ".eml":
+        msg = email.message_from_bytes(file_path.read_bytes(), policy=policy.default)
+        for hdr in ("From", "To", "Subject", "Date"):
+            if msg.get(hdr):
+                lines.append(f"{hdr}: {msg.get(hdr)}")
+        body = msg.get_body(preferencelist=("plain", "html"))
+        if body:
+            content = body.get_content()
+            if body.get_content_type() == "text/html":
+                content = _strip_html(content)
+            for ln in content.splitlines():
+                if ln.strip():
+                    lines.append(ln.strip())
+
+    else:
+        raw = _read_text_with_fallback(file_path)
+        lines = [ln.strip() for ln in raw.splitlines() if ln.strip()]
+
     return lines
 
 
-def detect_vendor_name(lines: List[str]) -> str:
-    for ln in lines[:10]:
-        if TITLE_SKIP_RE.match(ln) or GSTIN_RE.search(ln) or "@" in ln:
-            continue
-        cleaned = TRAILING_TITLE_RE.sub("", ln).strip(" :,-_.")
-        if cleaned and COMPANY_HINT_RE.search(cleaned):
-            return cleaned
-    return ""
-
-
-def detect_tax_and_subtotal(full_text: str, lines: List[str]) -> tuple:
-    subtotal = ""
-    tax_total = ""
-
-    # Subtotal: explicit multilingual label match
-    m_sub = re.search(
-        r"\b(?:sub[\s\-]?total|sous[\s\-]?total|zwischensumme|taxable\s+value|taxable\s+amount|base\s+imponible|उप[\s\-]?योग|उपएकूण|இடைத்\s*தொகை)\b[^\d\n]{0,25}?(\d{1,3}(?:[.,]\d{2,3})*[.,]\d{2}|\d+[.,]\d{2})",
-        full_text,
-        re.IGNORECASE,
-    )
-    if m_sub:
-        subtotal = m_sub.group(1)
-    else:
-        # Fallback: HSN/SAC summary row "Total 1,000.00 90.00 90.00 180.00" (4+ decimal numbers)
-        for ln in lines:
-            if re.match(r"^\s*total\b", ln, re.IGNORECASE):
-                nums = AMOUNT_NUM_RE.findall(ln)
-                if len(nums) >= 4:
-                    subtotal = nums[0]
-                    break
-
-    # Tax Amount: explicit combined "Total Tax" line
-    m_tax = re.search(
-        r"\b(?:total\s+tax(?:\s+amount)?|mwst\.?|tva|iva)\b[^\d\n]{0,20}?(\d{1,3}(?:[.,]\d{2,3})*[.,]\d{2}|\d+[.,]\d{2})",
-        full_text,
-        re.IGNORECASE,
-    )
-    if m_tax:
-        tax_total = m_tax.group(1)
-    else:
-        # Sum first non-zero CGST* + SGST* (handles CGST2.5, SGST2.5, etc.)
-        cgst_vals, sgst_vals = [], []
-        for ln in lines:
-            if re.search(r"\bcgst[\d.\s%]*", ln, re.IGNORECASE):
-                nums = [to_float(x) for x in AMOUNT_NUM_RE.findall(ln)]
-                nums = [n for n in nums if n > 0]
-                if nums:
-                    cgst_vals.append(nums[-1])
-            elif re.search(r"\bsgst[\d.\s%]*", ln, re.IGNORECASE):
-                nums = [to_float(x) for x in AMOUNT_NUM_RE.findall(ln)]
-                nums = [n for n in nums if n > 0]
-                if nums:
-                    sgst_vals.append(nums[-1])
-        if cgst_vals or sgst_vals:
-            c = cgst_vals[0] if cgst_vals else 0.0
-            s = sgst_vals[0] if sgst_vals else 0.0
-            if (c + s) > 0:
-                tax_total = fmt_amount(c + s)
-
-    return subtotal, tax_total
-
-
-def hybrid_extract(blocks: List[Dict[str, Any]], pdf_name: str = "", use_llm: bool = False, **kwargs) -> Dict[str, Any]:
-    lines = unpack_block_lines(blocks)
+def _parse_lines_to_record(lines: List[str], file_name: str) -> Dict[str, Any]:
     full_text = "\n".join(lines)
-    detected_dates = list(dict.fromkeys(DATE_RE.findall(full_text)))
+    words = full_text.split()
 
     result: Dict[str, Any] = {
-        "PDF_File": pdf_name,
-        "Invoice_Type": classify_invoice_type(lines),
-        "Language": detect_document_language(full_text),
-        "Invoice_No": "",
-        "Invoice_Date": "",
-        "Due_Date": "",
-        "Subtotal": "",
-        "Tax_Amount": "",
-        "Total_Amount": "",
-        "Vendor_Name": "",
-        "Customer_Name": "",
-        "Detected_GSTINs": sorted(set(GSTIN_RE.findall(full_text))),
-        "Detected_Emails": sorted(set(EMAIL_RE.findall(full_text))),
-        "Detected_Dates": detected_dates,
+        "PDF_File": file_name,
+        "Line_Count": len(lines),
+        "Word_Count": len(words),
+        "Detected_GSTINs": ", ".join(sorted(set(GSTIN_RE.findall(full_text)))) or "-",
+        "Detected_Emails": ", ".join(sorted(set(EMAIL_RE.findall(full_text)))) or "-",
+        "Detected_Dates": ", ".join(list(dict.fromkeys(DATE_RE.findall(full_text)))) or "-",
     }
 
     text_line_idx = 1
-    i = 0
-    while i < len(lines):
-        line = lines[i]
-        matched = False
+    for raw_ln in lines:
+        ln = raw_ln.strip()
+        if not ln or re.match(r"^\|[\s\-:|]+\|$", ln):
+            continue
 
-        if ":" in line:
-            left, right = line.split(":", 1)
-            right = clean_for_excel(right)
-            canon = normalize_key(left)
-            if canon in CANONICAL_LABELS:
-                val = right
-                if not val and i + 1 < len(lines):
-                    val = lines[i + 1]
-                    i += 1
-                if canon == "Tax_Amount" and not is_valid_tax(val):
-                    val = ""
-                if canon == "Invoice_No":
-                    val = clean_invoice_no(val, detected_dates)
-                if canon in ("Vendor_Name", "Customer_Name"):
-                    val = clean_party_name(val)
-                if val and not result.get(canon):
-                    result[canon] = val
-                matched = True
-            elif left.strip() and right:
-                result[clean_for_excel(left)] = right
-                matched = True
+        # 1. Dynamic 2-column table row: | Any Field | Any Value |
+        if ln.startswith("|") and ln.endswith("|"):
+            cells = [re.sub(r"[\*`]+", "", c).strip() for c in ln.strip("|").split("|")]
+            if len(cells) == 2 and cells[0] and cells[1] and not _is_pure_number(cells[0]):
+                _add_kv(result, cells[0], cells[1])
+                continue
 
-        if not matched and MULTI_SPACE_SPLIT_RE.search(line):
-            parts = MULTI_SPACE_SPLIT_RE.split(line, maxsplit=1)
-            if len(parts) == 2:
-                left, right = parts[0].strip(), clean_for_excel(parts[1])
-                canon = normalize_key(left)
-                if canon in CANONICAL_LABELS and right:
-                    if canon == "Tax_Amount" and not is_valid_tax(right):
-                        pass
-                    elif canon == "Invoice_No":
-                        cand = clean_invoice_no(right, detected_dates)
-                        if cand and not result.get(canon):
-                            result[canon] = cand
-                    elif canon in ("Vendor_Name", "Customer_Name"):
-                        cand = clean_party_name(right)
-                        if cand and not result.get(canon):
-                            result[canon] = cand
-                    elif not result.get(canon):
-                        result[canon] = right
-                    matched = True
+        # 2. Dynamic multilingual 'Any Label: Any Value'
+        segments = [s.strip() for s in MULTI_KV_SPLIT_RE.split(ln) if s.strip()]
+        matched_any_kv = False
+        unmatched_segments = []
 
-        if not matched:
-            low_line = line.lower().strip(" :#.-_\t")
-            for canon, aliases in CANONICAL_LABELS.items():
-                if result.get(canon):
+        for seg in segments:
+            m = KV_COLON_RE.match(seg)
+            if m:
+                k, v = m.group(1).strip(), m.group(2).strip()
+                if (
+                    k
+                    and v
+                    and not _is_pure_number(k)
+                    and not v.startswith("//")
+                    and not re.match(r"^\d{2}$", v)
+                ):
+                    _add_kv(result, k, v)
+                    matched_any_kv = True
                     continue
-                for alias in aliases:
-                    if low_line == alias or low_line.startswith(alias + " "):
-                        rest = line[len(alias):].strip(" :#.-_\t")
-                        if not rest and i + 1 < len(lines):
-                            rest = lines[i + 1]
-                            i += 1
-                        if rest:
-                            if canon == "Tax_Amount" and not is_valid_tax(rest):
-                                continue
-                            if canon == "Invoice_No":
-                                rest = clean_invoice_no(rest, detected_dates)
-                                if not rest:
-                                    continue
-                            if canon in ("Vendor_Name", "Customer_Name"):
-                                rest = clean_party_name(rest)
-                                if not rest:
-                                    continue
-                            result[canon] = clean_for_excel(rest)
-                            matched = True
-                            break
-                if matched:
-                    break
+            unmatched_segments.append(seg)
 
-        if not matched:
-            result[f"TEXT_LINE_{text_line_idx}"] = line
-            text_line_idx += 1
+        if matched_any_kv:
+            if unmatched_segments:
+                result[f"TEXT_LINE_{text_line_idx}"] = " | ".join(unmatched_segments)
+                text_line_idx += 1
+            continue
 
-        i += 1
+        # 3. Dynamic multilingual 'Any Label  Amount' (currency symbol before OR after number)
+        m_amt = TRAILING_AMOUNT_RE.match(ln)
+        if m_amt:
+            label_part = m_amt.group(1).strip(" |:：-₹€£¥$")
+            amount_part = m_amt.group(2).strip()
+            if (
+                label_part
+                and not _is_pure_number(label_part)
+                and len(label_part.split()) <= 6
+                and not DATE_RE.search(label_part)
+            ):
+                _add_kv(result, label_part, amount_part)
+                continue
 
-    # --- General Post-Processing ---
-
-    # 1. Invoice_No fallback
-    if not result["Invoice_No"]:
-        for pat in INV_FALLBACK_PATTERNS:
-            for m in pat.finditer(full_text):
-                cand = clean_invoice_no(m.group(1) if m.lastindex else m.group(0), detected_dates)
-                if cand:
-                    result["Invoice_No"] = cand
-                    break
-            if result["Invoice_No"]:
-                break
-
-    # 2. Invoice_Date
-    m_inv_dt = re.search(r"\b(?:invoice|bill|issue)\s*date\s*[:#\-]?\s*(\d{1,2}[-/\.\s][A-Za-z0-9]{2,9}[-/\.\s]\d{2,4})", full_text, re.IGNORECASE)
-    if m_inv_dt:
-        result["Invoice_Date"] = m_inv_dt.group(1).strip()
-    elif result["Invoice_Date"]:
-        result["Invoice_Date"] = re.split(r"\s+(?:SAC|HSN|Due|Bill|PAN|GSTIN)\b", result["Invoice_Date"], maxsplit=1, flags=re.IGNORECASE)[0].strip()
-    if not result["Invoice_Date"] and detected_dates:
-        result["Invoice_Date"] = detected_dates[0]
-
-    # 3. Due_Date (strictly only when a due-date label exists)
-    m_due_dt = re.search(r"\b(?:due\s*date|payment\s*due|pay\s*by|échéance|vencimiento)\s*[:#\-]?\s*(\d{1,2}[-/\.\s][A-Za-z0-9]{2,9}[-/\.\s]\d{2,4})", full_text, re.IGNORECASE)
-    if m_due_dt:
-        result["Due_Date"] = m_due_dt.group(1).strip()
-
-    # 4. Vendor_Name cleanup & header fallback
-    if result["Vendor_Name"]:
-        result["Vendor_Name"] = TRAILING_TITLE_RE.sub("", result["Vendor_Name"]).strip(" :,-_.")
-    if not result["Vendor_Name"]:
-        result["Vendor_Name"] = detect_vendor_name(lines)
-
-    # 5. Customer_Name cleanup
-    if result["Customer_Name"]:
-        result["Customer_Name"] = clean_party_name(result["Customer_Name"])
-
-    # 6. Subtotal, Tax_Amount, Total_Amount
-    det_sub, det_tax = detect_tax_and_subtotal(full_text, lines)
-    sub_num = extract_only_amount(result.get("Subtotal", ""))
-    result["Subtotal"] = sub_num or det_sub
-
-    if det_tax:
-        result["Tax_Amount"] = det_tax
-    elif result.get("Tax_Amount") and is_valid_tax(result["Tax_Amount"]):
-        result["Tax_Amount"] = extract_only_amount(result["Tax_Amount"]) or result["Tax_Amount"]
-    else:
-        result["Tax_Amount"] = ""
-
-    tot_num = extract_only_amount(result.get("Total_Amount", ""), full_text, allow_doc_fallback=True)
-    if tot_num:
-        result["Total_Amount"] = tot_num
-
-    # 7. Show "-" for any standard field that is genuinely empty
-    for field in ("Invoice_No", "Invoice_Date", "Due_Date", "Subtotal", "Tax_Amount", "Total_Amount", "Vendor_Name", "Customer_Name"):
-        if not str(result.get(field, "")).strip():
-            result[field] = "-"
+        # 4. Everything else -> preserve intact as TEXT_LINE_N
+        result[f"TEXT_LINE_{text_line_idx}"] = ln
+        text_line_idx += 1
 
     result["Raw_Text"] = full_text
     return result
+
+
+def _apply_ollama_extraction(result: Dict[str, Any], full_text: str) -> Dict[str, Any]:
+    """Use local Ollama to cleanly populate structured fields, keeping Raw_Text & regex fallback."""
+    if not full_text.strip():
+        return result
+    try:
+        from llm_adapter import extract_invoice_json_offline
+        llm_data = extract_invoice_json_offline(full_text)
+        if not isinstance(llm_data, dict):
+            return result
+
+        for key, val in llm_data.items():
+            if key == "Line_Items":
+                if isinstance(val, list) and val:
+                    result["Line_Items_Count"] = len(val)
+                    result["Line_Items_JSON"] = json.dumps(val, ensure_ascii=False)
+                continue
+            if val is not None and str(val).strip() not in ("", "null", "None"):
+                result[key] = str(val).strip()
+
+        result["Extraction_Engine"] = "Ollama (qwen2.5:3b)"
+    except Exception as e:
+        print(f"[LLM] Ollama skipped, using regex fallback: {e}")
+        result["Extraction_Engine"] = "Regex Fallback"
+    return result
+
+
+def extract_everything(file_path: Path) -> Dict[str, Any]:
+    lines = extract_all_lines(file_path)
+    result = _parse_lines_to_record(lines, file_path.name)
+    return _apply_ollama_extraction(result, result.get("Raw_Text", ""))
+
+
+def hybrid_extract(blocks, pdf_name: str = "", use_llm: bool = False, **kwargs) -> Dict[str, Any]:
+    """Compatibility wrapper for app.py and Django views."""
+    lines: List[str] = []
+    for b in blocks:
+        raw_val = b.get("text", "") if isinstance(b, dict) else b
+        parts = [str(x) for x in raw_val] if isinstance(raw_val, list) else str(raw_val).splitlines()
+        for ln in parts:
+            cl = ln.strip()
+            if cl:
+                lines.append(cl)
+    result = _parse_lines_to_record(lines, pdf_name)
+    return _apply_ollama_extraction(result, result.get("Raw_Text", ""))

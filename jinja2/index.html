@@ -1,46 +1,77 @@
 ﻿<!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>InvoiceAI — Multilingual PDF Invoice Extractor</title>
+  <script>
+    (function () {
+      var saved = localStorage.getItem("invoiceai_theme");
+      var theme = saved === "dark" ? "dark" : "light";
+      document.documentElement.setAttribute("data-theme", theme);
+    })();
+  </script>
   <style>
-    :root {
-      --bg: #0b0f17;
-      --sidebar-bg: #111827;
-      --card-bg: #161d2d;
-      --card-border: #263044;
-      --text: #f3f4f6;
+    :root, [data-theme="light"] {
+      --bg: #f6f7fb;
+      --sidebar-bg: #ffffff;
+      --card-bg: #ffffff;
+      --card-border: #e5e7eb;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --accent: #f26522;
+      --accent-hover: #d95314;
+      --teal: #3b7080;
+      --teal-dark: #2c5663;
+      --danger: #dc2626;
+      --success: #16a34a;
+      --warn: #d97706;
+      --input-bg: #f9fafb;
+      --hover-row: #f3f4f6;
+      --nav-active-bg: #fff4ed;
+      --ok-bg: #dcfce7;
+      --ok-text: #166534;
+      --warn-bg: #fef3c7;
+      --warn-text: #92400e;
+      --err-bg: #fee2e2;
+      --err-text: #991b1b;
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+    }
+    [data-theme="dark"] {
+      --bg: #0b1120;
+      --sidebar-bg: #0f172a;
+      --card-bg: #0f172a;
+      --card-border: #1e293b;
+      --text: #f1f5f9;
       --muted: #94a3b8;
-      --accent: #3b82f6;
-      --accent-hover: #2563eb;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --teal: #1e3a5f;
+      --teal-dark: #162d4c;
       --danger: #ef4444;
       --success: #22c55e;
       --warn: #f59e0b;
-      --input-bg: #0f1623;
+      --input-bg: #111827;
       --hover-row: #1e293b;
-    }
-    [data-theme="light"] {
-      --bg: #f1f5f9;
-      --sidebar-bg: #ffffff;
-      --card-bg: #ffffff;
-      --card-border: #e2e8f0;
-      --text: #0f172a;
-      --muted: #64748b;
-      --accent: #2563eb;
-      --accent-hover: #1d4ed8;
-      --input-bg: #f8fafc;
-      --hover-row: #f1f5f9;
+      --nav-active-bg: rgba(37, 99, 235, 0.18);
+      --ok-bg: rgba(34, 197, 94, 0.16);
+      --ok-text: #86efac;
+      --warn-bg: rgba(245, 158, 11, 0.16);
+      --warn-text: #fcd34d;
+      --err-bg: rgba(239, 68, 68, 0.16);
+      --err-text: #fca5a5;
+      --shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
     }
 
     * { box-sizing: border-box; }
     body {
-      font-family: "Inter", "Source Sans Pro", system-ui, -apple-system, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
       background: var(--bg);
       color: var(--text);
       margin: 0;
       display: flex;
       min-height: 100vh;
+      transition: background 0.2s, color 0.2s;
     }
 
     /* Sidebar */
@@ -48,7 +79,7 @@
       width: 240px;
       background: var(--sidebar-bg);
       border-right: 1px solid var(--card-border);
-      padding: 1.5rem 1rem;
+      padding: 20px 14px;
       display: flex;
       flex-direction: column;
       position: fixed;
@@ -60,23 +91,32 @@
     .brand {
       display: flex;
       align-items: center;
-      gap: 0.65rem;
-      font-size: 1.2rem;
+      gap: 10px;
+      font-size: 18px;
       font-weight: 800;
-      padding: 0 0.5rem 1.5rem;
+      padding: 4px 10px 18px;
       border-bottom: 1px solid var(--card-border);
-      margin-bottom: 1.25rem;
-      letter-spacing: -0.02em;
+      margin-bottom: 14px;
+      color: var(--text);
     }
     .brand-icon {
-      background: linear-gradient(135deg, #3b82f6, #8b5cf6);
+      background: var(--accent);
       color: #fff;
       width: 34px;
       height: 34px;
-      border-radius: 9px;
+      border-radius: 10px;
       display: grid;
       place-items: center;
-      font-size: 1rem;
+      font-size: 16px;
+      font-weight: 800;
+    }
+    .nav-label {
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      padding: 10px 10px 5px;
     }
     .nav-item {
       display: flex;
@@ -86,44 +126,49 @@
       width: 100%;
       background: transparent;
       border: none;
-      color: var(--muted);
-      padding: 0.72rem 0.85rem;
+      color: var(--text);
+      padding: 10px 12px;
       border-radius: 8px;
-      font-size: 0.92rem;
+      font-size: 13px;
       font-weight: 600;
       cursor: pointer;
       text-align: left;
-      margin-bottom: 0.3rem;
+      margin-bottom: 4px;
       transition: all 0.15s ease;
     }
-    .nav-item:hover { background: var(--hover-row); color: var(--text); }
+    .nav-item:hover { background: var(--hover-row); }
     .nav-item.active {
-      background: rgba(59, 130, 246, 0.14);
+      background: var(--nav-active-bg);
       color: var(--accent);
     }
     .nav-count {
-      background: var(--card-border);
+      background: var(--input-bg);
+      border: 1px solid var(--card-border);
       color: var(--text);
-      font-size: 0.75rem;
-      padding: 0.1rem 0.45rem;
+      font-size: 11px;
+      padding: 1px 7px;
       border-radius: 999px;
     }
     .sidebar-footer {
       margin-top: auto;
-      padding-top: 1rem;
+      padding-top: 14px;
       border-top: 1px solid var(--card-border);
-      font-size: 0.78rem;
+      font-size: 12px;
       color: var(--muted);
+      line-height: 1.5;
     }
 
     /* Main Content */
     .main {
       margin-left: 240px;
       flex: 1;
-      padding: 1.5rem 2rem;
+      padding: 0 0 2rem;
       max-width: calc(100vw - 240px);
     }
     .topbar {
+      background: var(--card-bg);
+      border-bottom: 1px solid var(--card-border);
+      padding: 14px 28px;
       display: flex;
       justify-content: space-between;
       align-items: center;
@@ -131,17 +176,23 @@
       gap: 1rem;
       flex-wrap: wrap;
     }
-    h1 { font-size: 1.65rem; margin: 0; letter-spacing: -0.02em; }
-    p.sub { color: var(--muted); margin: 0.25rem 0 0; font-size: 0.9rem; }
+    h1 { font-size: 20px; font-weight: 800; margin: 0; letter-spacing: -0.02em; }
+    p.sub { color: var(--muted); margin: 2px 0 0; font-size: 12px; }
     .theme-btn {
-      background: var(--card-bg);
+      background: var(--input-bg);
       color: var(--text);
       border: 1px solid var(--card-border);
-      padding: 0.45rem 0.85rem;
+      padding: 6px 12px;
       border-radius: 8px;
-      font-weight: 600;
-      font-size: 0.85rem;
+      font-weight: 700;
+      font-size: 12px;
       cursor: pointer;
+    }
+    .theme-btn:hover { border-color: var(--accent); }
+
+    .workspace {
+      padding: 0 28px;
+      max-width: 1240px;
     }
 
     .tab-panel { display: none; }
@@ -158,23 +209,25 @@
       align-items: center;
       gap: 1rem;
       flex-wrap: wrap;
+      box-shadow: var(--shadow);
       transition: border-color 0.2s ease, background 0.2s ease;
     }
     .st-upload-box.dragover {
       border-color: var(--accent);
-      background: rgba(59, 130, 246, 0.08);
+      background: var(--nav-active-bg);
     }
     .st-browse-lbl {
-      background: var(--input-bg);
-      color: var(--text);
-      border: 1px solid var(--card-border);
-      padding: 0.6rem 1.1rem;
+      background: var(--teal);
+      color: #fff;
+      border: none;
+      padding: 9px 16px;
       border-radius: 8px;
-      font-weight: 600;
+      font-weight: 700;
+      font-size: 13px;
       cursor: pointer;
       white-space: nowrap;
     }
-    .st-browse-lbl:hover { border-color: var(--accent); color: var(--accent); }
+    .st-browse-lbl:hover { background: var(--teal-dark); }
 
     .file-list { margin-top: 0.85rem; display: flex; flex-direction: column; gap: 0.45rem; }
     .file-row {
@@ -185,123 +238,129 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
-      font-size: 0.9rem;
+      font-size: 13px;
+      box-shadow: var(--shadow);
     }
-    .file-meta { color: var(--muted); font-size: 0.8rem; margin-left: 0.6rem; }
+    .file-meta { color: var(--muted); font-size: 12px; margin-left: 0.6rem; }
     .rm-btn {
-      background: rgba(239,68,68,0.12);
-      color: #ef4444;
-      border: 1px solid rgba(239,68,68,0.35);
+      background: var(--err-bg);
+      color: var(--err-text);
+      border: 1px solid rgba(239, 68, 68, 0.35);
       border-radius: 6px;
       cursor: pointer;
-      font-weight: 600;
-      font-size: 0.78rem;
-      padding: 0.25rem 0.6rem;
+      font-weight: 700;
+      font-size: 12px;
+      padding: 4px 10px;
     }
-    .rm-btn:hover { background: #ef4444; color: #fff; }
+    .rm-btn:hover { background: var(--danger); color: #fff; }
 
     /* Buttons */
     .btn-primary {
       background: var(--accent);
       color: #fff;
       border: none;
-      padding: 0.65rem 1.3rem;
+      padding: 9px 18px;
       border-radius: 8px;
-      font-weight: 600;
+      font-weight: 700;
       cursor: pointer;
-      font-size: 0.92rem;
+      font-size: 13px;
     }
     .btn-primary:hover { background: var(--accent-hover); }
     .btn-sec {
       background: var(--card-bg);
       color: var(--text);
       border: 1px solid var(--card-border);
-      padding: 0.55rem 0.95rem;
+      padding: 8px 14px;
       border-radius: 8px;
-      font-weight: 600;
+      font-weight: 700;
       cursor: pointer;
-      font-size: 0.86rem;
+      font-size: 13px;
     }
     .btn-sec:hover { border-color: var(--accent); color: var(--accent); }
     .btn-danger {
-      background: rgba(239,68,68,0.12);
-      color: #ef4444;
-      border: 1px solid rgba(239,68,68,0.4);
-      padding: 0.45rem 0.85rem;
+      background: var(--err-bg);
+      color: var(--err-text);
+      border: 1px solid rgba(239, 68, 68, 0.35);
+      padding: 8px 14px;
       border-radius: 8px;
-      font-weight: 600;
+      font-weight: 700;
       cursor: pointer;
-      font-size: 0.84rem;
+      font-size: 13px;
     }
-    .btn-danger:hover { background: #ef4444; color: #fff; }
+    .btn-danger:hover { background: var(--danger); color: #fff; }
     .btn-del-sm {
-      background: transparent;
-      color: #ef4444;
-      border: 1px solid var(--card-border);
-      padding: 0.25rem 0.55rem;
+      background: var(--err-bg);
+      color: var(--err-text);
+      border: 1px solid rgba(239, 68, 68, 0.35);
+      padding: 4px 10px;
       border-radius: 6px;
       cursor: pointer;
-      font-size: 0.78rem;
+      font-size: 11px;
+      font-weight: 700;
     }
-    .btn-del-sm:hover { background: #ef4444; color: #fff; border-color: #ef4444; }
-    .btn-dl { color: #38bdf8; text-decoration: none; font-weight: 600; }
+    .btn-del-sm:hover { background: var(--danger); color: #fff; }
+    .btn-dl { color: var(--teal); text-decoration: none; font-weight: 700; }
+    [data-theme="dark"] .btn-dl { color: #60a5fa; }
     .btn-dl:hover { text-decoration: underline; }
 
     /* KPI Row */
-    .kpi-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 1rem; margin: 1.25rem 0; }
+    .kpi-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 14px; margin: 1.25rem 0; }
     .kpi-card {
       background: var(--card-bg);
       border: 1px solid var(--card-border);
       border-radius: 12px;
-      padding: 1rem 1.2rem;
+      padding: 16px 18px;
+      box-shadow: var(--shadow);
     }
-    .kpi-label { color: var(--muted); font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 700; }
-    .kpi-val { font-size: 1.65rem; font-weight: 800; margin-top: 0.3rem; }
-    .c-blue { color: #38bdf8; }
-    .c-green { color: #22c55e; }
-    .c-amber { color: #f59e0b; }
-    .c-red { color: #ef4444; }
+    .kpi-label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.4px; font-weight: 700; }
+    .kpi-val { font-size: 24px; font-weight: 800; margin-top: 4px; }
+    .c-blue { color: var(--teal); }
+    [data-theme="dark"] .c-blue { color: #60a5fa; }
+    .c-green { color: var(--success); }
+    .c-amber { color: var(--warn); }
+    .c-red { color: var(--danger); }
 
     /* Status Pills */
     .pill {
       display: inline-flex;
       align-items: center;
-      gap: 0.35rem;
-      padding: 0.2rem 0.6rem;
-      border-radius: 999px;
-      font-size: 0.75rem;
+      gap: 5px;
+      padding: 3px 10px;
+      border-radius: 12px;
+      font-size: 11px;
       font-weight: 700;
-      margin: 0.12rem 0.15rem 0.12rem 0;
+      margin: 2px 3px 2px 0;
     }
     .pill-dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; }
-    .pill-ok { background: rgba(34, 197, 94, 0.16); color: #22c55e; }
-    .pill-ok .pill-dot { background: #22c55e; }
-    .pill-warn { background: rgba(245, 158, 11, 0.18); color: #f59e0b; }
-    .pill-warn .pill-dot { background: #f59e0b; }
-    .pill-err { background: rgba(239, 68, 68, 0.16); color: #ef4444; }
-    .pill-err .pill-dot { background: #ef4444; }
-    .pill-skip { background: rgba(148, 163, 184, 0.16); color: var(--muted); }
+    .pill-ok { background: var(--ok-bg); color: var(--ok-text); }
+    .pill-ok .pill-dot { background: var(--success); }
+    .pill-warn { background: var(--warn-bg); color: var(--warn-text); }
+    .pill-warn .pill-dot { background: var(--warn); }
+    .pill-err { background: var(--err-bg); color: var(--err-text); }
+    .pill-err .pill-dot { background: var(--danger); }
+    .pill-skip { background: var(--input-bg); color: var(--muted); border: 1px solid var(--card-border); }
     .pill-skip .pill-dot { background: var(--muted); }
 
-    /* Clean Pill Switcher for Exports & Databases Tab */
+    /* Pill Switcher for Exports & Databases Tab */
     .db-pill-bar {
       display: inline-flex;
-      gap: 0.35rem;
+      gap: 4px;
       background: var(--card-bg);
       border: 1px solid var(--card-border);
-      padding: 0.35rem;
+      padding: 4px;
       border-radius: 10px;
       margin: 0.85rem 0 0.75rem;
       flex-wrap: wrap;
+      box-shadow: var(--shadow);
     }
     .db-pill-btn {
       background: transparent;
       color: var(--muted);
       border: none;
-      padding: 0.5rem 0.95rem;
+      padding: 7px 14px;
       border-radius: 7px;
-      font-size: 0.86rem;
-      font-weight: 600;
+      font-size: 13px;
+      font-weight: 700;
       cursor: pointer;
       transition: all 0.15s ease;
     }
@@ -312,7 +371,7 @@
 
     /* Tables */
     .section-box { margin-top: 1.75rem; }
-    h2 { font-size: 1.15rem; margin: 0 0 0.5rem; }
+    h2 { font-size: 16px; font-weight: 800; margin: 0 0 0.4rem; }
     .table-wrap {
       width: 100%;
       overflow-x: auto;
@@ -320,20 +379,23 @@
       border-radius: 12px;
       margin-top: 0.65rem;
       background: var(--card-bg);
+      box-shadow: var(--shadow);
     }
-    table { width: 100%; border-collapse: collapse; font-size: 0.86rem; white-space: nowrap; }
-    th, td { text-align: left; padding: 0.7rem 0.9rem; border-bottom: 1px solid var(--card-border); vertical-align: middle; }
-    th { color: var(--muted); background: var(--input-bg); font-weight: 700; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.03em; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; white-space: nowrap; }
+    th, td { text-align: left; padding: 11px 14px; border-bottom: 1px solid var(--card-border); vertical-align: middle; }
+    th { color: var(--muted); background: var(--input-bg); font-weight: 700; font-size: 11px; text-transform: uppercase; letter-spacing: 0.4px; }
     tr:last-child td { border-bottom: none; }
     tr:hover td { background: var(--hover-row); }
 
     .error-banner {
-      background: rgba(239, 68, 68, 0.14);
-      border: 1px solid rgba(239, 68, 68, 0.45);
-      color: #fca5a5;
-      padding: 0.85rem 1rem;
-      border-radius: 8px;
+      background: var(--err-bg);
+      border: 1px solid rgba(239, 68, 68, 0.35);
+      color: var(--err-text);
+      padding: 12px 16px;
+      border-radius: 10px;
       margin-bottom: 1rem;
+      font-size: 13px;
+      font-weight: 600;
     }
     .filter-bar { display: flex; gap: 0.65rem; align-items: center; margin-bottom: 0.75rem; flex-wrap: wrap; justify-content: space-between; }
     .filter-left { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
@@ -341,9 +403,10 @@
       background: var(--input-bg);
       color: var(--text);
       border: 1px solid var(--card-border);
-      padding: 0.5rem 0.75rem;
+      padding: 8px 12px;
       border-radius: 8px;
       width: 260px;
+      font-size: 13px;
     }
 
     /* Loading Overlay */
@@ -351,20 +414,20 @@
       display: none;
       position: fixed;
       inset: 0;
-      background: rgba(11, 15, 23, 0.78);
+      background: rgba(15, 23, 42, 0.72);
       backdrop-filter: blur(4px);
       z-index: 999;
       place-items: center;
       flex-direction: column;
       gap: 0.85rem;
       color: #fff;
-      font-weight: 600;
+      font-weight: 700;
     }
     .spinner {
       width: 44px;
       height: 44px;
       border: 4px solid rgba(255,255,255,0.2);
-      border-top-color: #3b82f6;
+      border-top-color: var(--accent);
       border-radius: 50%;
       animation: spin 0.8s linear infinite;
     }
@@ -373,7 +436,8 @@
     @media (max-width: 820px) {
       .sidebar { position: static; width: 100%; border-right: none; border-bottom: 1px solid var(--card-border); }
       body { flex-direction: column; }
-      .main { margin-left: 0; max-width: 100vw; padding: 1rem; }
+      .main { margin-left: 0; max-width: 100vw; }
+      .workspace { padding: 0 16px; }
     }
   </style>
 </head>
@@ -387,9 +451,10 @@
   <!-- Sidebar -->
   <aside class="sidebar">
     <div class="brand">
-      <div class="brand-icon">📄</div>
+      <div class="brand-icon">I</div>
       <span>InvoiceAI</span>
     </div>
+    <div class="nav-label">Batch Console</div>
     <button type="button" class="nav-item active" onclick="switchTab('tab-upload', this)">
       <span>⚡ Upload &amp; Extract</span>
     </button>
@@ -417,248 +482,282 @@
         <h1>PDF Invoice Extractor</h1>
         <p class="sub">Batch extraction, duplicate &amp; error detection, and multi-database sync</p>
       </div>
-      <button type="button" class="theme-btn" id="themeToggle">☀️ Light Mode</button>
+      <button type="button" class="theme-btn" id="themeToggle">🌙 Dark Mode</button>
     </div>
 
-    {% if error_msg %}
-      <div class="error-banner">{{ error_msg }}</div>
-    {% endif %}
+    <div class="workspace">
+      {% if error_msg %}
+        <div class="error-banner">{{ error_msg }}</div>
+      {% endif %}
 
-    <!-- TAB 1: UPLOAD & EXTRACT -->
-    <div id="tab-upload" class="tab-panel active">
-      <input type="file" id="pickerInput" accept=".pdf,application/pdf" multiple style="position:fixed; left:-9999px;" />
+      <!-- TAB 1: UPLOAD & EXTRACT -->
+      <div id="tab-upload" class="tab-panel active">
+        <input type="file" id="pickerInput" accept=".pdf,application/pdf" multiple style="position:fixed; left:-9999px;" />
 
-      <form id="uploadForm" method="post" enctype="multipart/form-data">
-        <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}" />
-        <input type="file" id="submitInput" name="pdf_files" accept=".pdf,application/pdf" multiple style="position:fixed; left:-9999px;" />
+        <form id="uploadForm" method="post" enctype="multipart/form-data">
+          <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}" />
+          <input type="file" id="submitInput" name="pdf_files" accept=".pdf,application/pdf" multiple style="position:fixed; left:-9999px;" />
 
-        <div class="st-upload-box" id="dropZone">
-          <div style="display:flex; align-items:center; gap:1rem;">
-            <div style="font-size:2rem; color:var(--accent);">&#9729;</div>
-            <div>
-              <div style="font-weight:700; font-size:1.02rem;">Drag &amp; drop PDF invoices here</div>
-              <div style="color:var(--muted); font-size:0.86rem; margin-top:0.2rem;">Or click <strong>Browse files</strong> to add from multiple folders</div>
+          <div class="st-upload-box" id="dropZone">
+            <div style="display:flex; align-items:center; gap:1rem;">
+              <div style="font-size:2rem; color:var(--accent);">&#9729;</div>
+              <div>
+                <div style="font-weight:700; font-size:15px;">Drag &amp; drop PDF invoices here</div>
+                <div style="color:var(--muted); font-size:13px; margin-top:2px;">Or click <strong>Browse files</strong> to add from multiple folders</div>
+              </div>
             </div>
+            <label for="pickerInput" class="st-browse-lbl">Browse files</label>
           </div>
-          <label for="pickerInput" class="st-browse-lbl">Browse files</label>
-        </div>
 
-        <div id="fileList" class="file-list"></div>
+          <div id="fileList" class="file-list"></div>
 
-        <div style="margin-top:1rem; display:flex; gap:0.6rem; align-items:center;">
-          <button type="submit" class="btn-primary" id="submitBtn">Extract &amp; Save (0 files)</button>
-          <button type="button" class="btn-sec" id="clearBtn">Clear All</button>
-        </div>
-      </form>
+          <div style="margin-top:1rem; display:flex; gap:0.6rem; align-items:center;">
+            <button type="submit" class="btn-primary" id="submitBtn">Extract &amp; Save (0 files)</button>
+            <button type="button" class="btn-sec" id="clearBtn">Clear All</button>
+          </div>
+        </form>
 
-      {% if batch_results %}
-      <div class="section-box">
-        <h2>Batch Validation &amp; Database Summary</h2>
-        {% if latest_batch_file %}
-        <div style="background:rgba(34,197,94,0.12);border:1px solid rgba(34,197,94,0.35);padding:0.75rem 1rem;border-radius:10px;margin-bottom:1rem;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;">
-          <span>Auto-saved Excel: <strong>{{ latest_batch_file }}</strong></span>
-          <a class="btn-dl" href="{{ url('download_file', args=[latest_batch_file]) }}">&#11015; Download Batch Excel</a>
+        {% if batch_results %}
+        <div class="section-box">
+          <h2>Batch Validation &amp; Database Summary</h2>
+          {% if latest_batch_file %}
+          <div style="background:var(--ok-bg);border:1px solid rgba(22,163,74,0.3);color:var(--ok-text);padding:10px 14px;border-radius:10px;margin-bottom:1rem;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;font-size:13px;">
+            <span>Auto-saved Excel: <strong>{{ latest_batch_file }}</strong></span>
+            <a class="btn-dl" href="{{ url('download_file', args=[latest_batch_file]) }}">&#11015; Download Batch Excel</a>
+          </div>
+          {% endif %}
+
+          <div class="kpi-row">
+            <div class="kpi-card">
+              <div class="kpi-label">Total Processed</div>
+              <div class="kpi-val c-blue">{{ batch_results|length }}</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Valid / Saved</div>
+              <div class="kpi-val c-green" id="kpiValid">0</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Duplicates</div>
+              <div class="kpi-val c-amber" id="kpiDup">0</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Errors / Missing</div>
+              <div class="kpi-val c-red" id="kpiErr">0</div>
+            </div>
+            {% if batch_results|length > 1 %}
+            <div class="kpi-card">
+              <div class="kpi-label">Batch Accuracy</div>
+              <div class="kpi-val c-green">{{ batch_combined_accuracy }}%</div>
+            </div>
+            {% endif %}
+          </div>
+
+          <div class="table-wrap">
+            <table id="batchResultsTable">
+              <thead>
+                <tr>
+                  <th>Status</th>
+                  <th>PDF File</th>
+                  <th>Invoice Type</th>
+                  <th>Language</th>
+                  <th>Invoice No</th>
+                  <th>Total Amount</th>
+                  <th>Accuracy</th>
+                  <th>DB Status</th>
+                  <th>Excel</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for row in batch_results %}
+                  {% set db_text = row.db_status.values()|join(' ') if row.db_status else '' %}
+                  {% set has_err = (not row.invoice_no) or (not row.total_amount) or ('Error' in db_text) %}
+                  {% set is_dup = ('Duplicate' in db_text) %}
+                <tr data-health="{% if is_dup %}dup{% elif has_err %}err{% else %}ok{% endif %}">
+                  <td>
+                    {% if is_dup %}
+                      <span class="pill pill-warn"><span class="pill-dot"></span>Duplicate</span>
+                    {% elif has_err %}
+                      <span class="pill pill-err"><span class="pill-dot"></span>Error / Missing</span>
+                    {% else %}
+                      <span class="pill pill-ok"><span class="pill-dot"></span>Valid</span>
+                    {% endif %}
+                  </td>
+                  <td><strong>{{ row.file_name }}</strong></td>
+                  <td>{{ row.invoice_type }}</td>
+                  <td>{{ row.language }}</td>
+                  <td>{{ row.invoice_no or "—" }}</td>
+                  <td>{{ row.total_amount or "—" }}</td>
+                  <td>
+                    <span class="pill {% if row.accuracy < 50 %}pill-warn{% else %}pill-ok{% endif %}">{{ row.accuracy }}%</span>
+                  </td>
+                  <td>
+                    {% for db, status in row.db_status.items() %}
+                      {% set st = status|string %}
+                      {% if 'Saved' in st %}
+                        <span class="pill pill-ok"><span class="pill-dot"></span>{{ db|upper }}: {{ st }}</span>
+                      {% elif 'Duplicate' in st %}
+                        <span class="pill pill-warn"><span class="pill-dot"></span>{{ db|upper }}: {{ st }}</span>
+                      {% elif 'Error' in st %}
+                        <span class="pill pill-err"><span class="pill-dot"></span>{{ db|upper }}: {{ st }}</span>
+                      {% else %}
+                        <span class="pill pill-skip"><span class="pill-dot"></span>{{ db|upper }}: Skipped</span>
+                      {% endif %}
+                    {% endfor %}
+                  </td>
+                  <td><a class="btn-dl" href="{{ url('download_file', args=[row.excel_file]) }}">.xlsx</a></td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
         </div>
         {% endif %}
 
-        <!-- KPI Summary Cards (auto-counted in JS) -->
+        {% if detailed_rows %}
+        <div class="section-box">
+          <h2>Extracted Data Table (All Fields &amp; TEXT_LINE Columns)</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  {% for col in detailed_columns %}
+                    <th>{{ col }}</th>
+                  {% endfor %}
+                </tr>
+              </thead>
+              <tbody>
+                {% for row in detailed_rows %}
+                <tr>
+                  {% for col in detailed_columns %}
+                    <td>{{ row[col] if row[col] not in (None, "", "nan", "NaN", "None") else "-" }}</td>
+                  {% endfor %}
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        {% endif %}
+      </div>
+
+      <!-- TAB 2: HISTORY -->
+      <div id="tab-history" class="tab-panel">
+        {% if history_items %}
+        <h2>Extraction History &amp; Random File Comparison</h2>
+        <p class="sub">Select files to compare combined accuracy or download together as a single Excel workbook.</p>
+
         <div class="kpi-row">
           <div class="kpi-card">
-            <div class="kpi-label">Total Processed</div>
-            <div class="kpi-val c-blue">{{ batch_results|length }}</div>
+            <div class="kpi-label">Selected Files</div>
+            <div class="kpi-val c-blue" id="selCountVal">0</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-label">Valid / Saved</div>
-            <div class="kpi-val c-green" id="kpiValid">0</div>
+            <div class="kpi-label">Combined Accuracy</div>
+            <div class="kpi-val c-green" id="selCombinedAccVal">0.0%</div>
           </div>
-          <div class="kpi-card">
-            <div class="kpi-label">Duplicates</div>
-            <div class="kpi-val c-amber" id="kpiDup">0</div>
+        </div>
+
+        <form id="selected-export-form" method="post" action="{{ url('download_selected_excel') }}" style="display:none;">
+          <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}" />
+        </form>
+
+        <div class="filter-bar">
+          <div class="filter-left">
+            <input type="text" id="searchBox" placeholder="Search filename, type, or language..." />
+            <button type="button" class="btn-sec" id="btnCheckAll">Select All</button>
+            <button type="button" class="btn-sec" id="btnUncheckAll">Unselect All</button>
+            <button type="submit" form="selected-export-form" class="btn-primary">Download Selected (.xlsx)</button>
           </div>
-          <div class="kpi-card">
-            <div class="kpi-label">Errors / Missing</div>
-            <div class="kpi-val c-red" id="kpiErr">0</div>
-          </div>
-          {% if batch_results|length > 1 %}
-          <div class="kpi-card">
-            <div class="kpi-label">Batch Accuracy</div>
-            <div class="kpi-val c-green">{{ batch_combined_accuracy }}%</div>
-          </div>
-          {% endif %}
+
+          <form method="post" action="{{ url('clear_all_history') }}" onsubmit="return confirm('Delete ALL saved history and Excel files?');">
+            <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}" />
+            <button type="submit" class="btn-danger">Clear All History</button>
+          </form>
         </div>
 
         <div class="table-wrap">
-          <table id="batchResultsTable">
+          <table id="historyTable">
             <thead>
               <tr>
-                <th>Status</th>
+                <th>Select</th>
                 <th>PDF File</th>
                 <th>Invoice Type</th>
                 <th>Language</th>
                 <th>Invoice No</th>
                 <th>Total Amount</th>
                 <th>Accuracy</th>
-                <th>DB Status</th>
-                <th>Excel</th>
+                <th>Download</th>
+                <th>Manage</th>
               </tr>
             </thead>
             <tbody>
-              {% for row in batch_results %}
-                {% set db_text = row.db_status.values()|join(' ') if row.db_status else '' %}
-                {% set has_err = (not row.invoice_no) or (not row.total_amount) or ('Error' in db_text) %}
-                {% set is_dup = ('Duplicate' in db_text) %}
-              <tr data-health="{% if is_dup %}dup{% elif has_err %}err{% else %}ok{% endif %}">
+              {% for row in history_items %}
+              <tr data-file="{{ row.file_name }}" data-acc="{{ row.accuracy }}">
                 <td>
-                  {% if is_dup %}
-                    <span class="pill pill-warn"><span class="pill-dot"></span>Duplicate</span>
-                  {% elif has_err %}
-                    <span class="pill pill-err"><span class="pill-dot"></span>Error / Missing</span>
-                  {% else %}
-                    <span class="pill pill-ok"><span class="pill-dot"></span>Valid</span>
-                  {% endif %}
+                  <input type="checkbox" class="row-chk" name="selected_files" value="{{ row.stem }}" data-file="{{ row.file_name }}" form="selected-export-form" checked />
                 </td>
                 <td><strong>{{ row.file_name }}</strong></td>
                 <td>{{ row.invoice_type }}</td>
                 <td>{{ row.language }}</td>
-                <td>{{ row.invoice_no or "—" }}</td>
-                <td>{{ row.total_amount or "—" }}</td>
+                <td>{{ row.invoice_no }}</td>
+                <td>{{ row.total_amount }}</td>
+                <td><span class="pill {% if row.accuracy < 50 %}pill-warn{% else %}pill-ok{% endif %}">{{ row.accuracy }}%</span></td>
                 <td>
-                  <span class="pill {% if row.accuracy < 50 %}pill-warn{% else %}pill-ok{% endif %}">{{ row.accuracy }}%</span>
+                  {% if row.excel_file %}
+                    <a class="btn-dl" href="{{ url('download_file', args=[row.excel_file]) }}">Download .xlsx</a>
+                  {% else %}—{% endif %}
                 </td>
                 <td>
-                  {% for db, status in row.db_status.items() %}
-                    {% set st = status|string %}
-                    {% if 'Saved' in st %}
-                      <span class="pill pill-ok"><span class="pill-dot"></span>{{ db|upper }}: {{ st }}</span>
-                    {% elif 'Duplicate' in st %}
-                      <span class="pill pill-warn"><span class="pill-dot"></span>{{ db|upper }}: {{ st }}</span>
-                    {% elif 'Error' in st %}
-                      <span class="pill pill-err"><span class="pill-dot"></span>{{ db|upper }}: {{ st }}</span>
-                    {% else %}
-                      <span class="pill pill-skip"><span class="pill-dot"></span>{{ db|upper }}: Skipped</span>
-                    {% endif %}
-                  {% endfor %}
+                  <form method="post" action="{{ url('delete_history_item', args=[row.stem]) }}" style="margin:0;" onsubmit="return confirm('Delete {{ row.file_name }} from history?');">
+                    <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}" />
+                    <button type="submit" class="btn-del-sm">Delete</button>
+                  </form>
                 </td>
-                <td><a class="btn-dl" href="{{ url('download_file', args=[row.excel_file]) }}">.xlsx</a></td>
               </tr>
               {% endfor %}
             </tbody>
           </table>
         </div>
-      </div>
-      {% endif %}
 
-      {% if detailed_rows %}
-      <div class="section-box">
-        <h2>Extracted Data Table (All Fields &amp; TEXT_LINE Columns)</h2>
+        {% if master_rows %}
+        <div class="section-box">
+          <h2>Selected History Files — Full Extracted Fields</h2>
+          <div class="table-wrap">
+            <table id="filteredHistoryDataTable">
+              <thead>
+                <tr>
+                  {% for col in master_columns %}
+                    <th>{{ col }}</th>
+                  {% endfor %}
+                </tr>
+              </thead>
+              <tbody>
+                {% for row in master_rows %}
+                <tr data-file="{{ row.get('PDF_File', '') }}">
+                  {% for col in master_columns %}
+                    <td>{{ row[col] if row[col] not in (None, "", "nan", "NaN", "None") else "-" }}</td>
+                  {% endfor %}
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        {% endif %}
+        {% else %}
+          <p class="sub">History is empty. Upload PDF invoices in Upload &amp; Extract to begin.</p>
+        {% endif %}
+      </div>
+
+      <!-- TAB 3: MASTER EXCEL -->
+      <div id="tab-master" class="tab-panel">
+        {% if master_rows %}
+        <h2>Master Excel File (extracted_invoices.xlsx)</h2>
+        <p style="margin-bottom:0.75rem;">
+          <a class="btn-dl" href="{{ url('download_file', args=['extracted_invoices.xlsx']) }}">&#11015; Download Master Excel (extracted_invoices.xlsx)</a>
+        </p>
         <div class="table-wrap">
           <table>
-            <thead>
-              <tr>
-                {% for col in detailed_columns %}
-                  <th>{{ col }}</th>
-                {% endfor %}
-              </tr>
-            </thead>
-            <tbody>
-              {% for row in detailed_rows %}
-              <tr>
-                {% for col in detailed_columns %}
-                  <td>{{ row[col] if row[col] not in (None, "", "nan", "NaN", "None") else "-" }}</td>
-                {% endfor %}
-              </tr>
-              {% endfor %}
-            </tbody>
-          </table>
-        </div>
-      </div>
-      {% endif %}
-    </div>
-
-    <!-- TAB 2: HISTORY -->
-    <div id="tab-history" class="tab-panel">
-      {% if history_items %}
-      <h2>Extraction History &amp; Random File Comparison</h2>
-      <p class="sub">Select files to compare combined accuracy or download together as a single Excel workbook.</p>
-
-      <div class="kpi-row">
-        <div class="kpi-card">
-          <div class="kpi-label">Selected Files</div>
-          <div class="kpi-val c-blue" id="selCountVal">0</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Combined Accuracy</div>
-          <div class="kpi-val c-green" id="selCombinedAccVal">0.0%</div>
-        </div>
-      </div>
-
-      <form id="selected-export-form" method="post" action="{{ url('download_selected_excel') }}" style="display:none;">
-        <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}" />
-      </form>
-
-      <div class="filter-bar">
-        <div class="filter-left">
-          <input type="text" id="searchBox" placeholder="Search filename, type, or language..." />
-          <button type="button" class="btn-sec" id="btnCheckAll">Select All</button>
-          <button type="button" class="btn-sec" id="btnUncheckAll">Unselect All</button>
-          <button type="submit" form="selected-export-form" class="btn-primary">Download Selected (.xlsx)</button>
-        </div>
-
-        <form method="post" action="{{ url('clear_all_history') }}" onsubmit="return confirm('Delete ALL saved history and Excel files?');">
-          <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}" />
-          <button type="submit" class="btn-danger">Clear All History</button>
-        </form>
-      </div>
-
-      <div class="table-wrap">
-        <table id="historyTable">
-          <thead>
-            <tr>
-              <th>Select</th>
-              <th>PDF File</th>
-              <th>Invoice Type</th>
-              <th>Language</th>
-              <th>Invoice No</th>
-              <th>Total Amount</th>
-              <th>Accuracy</th>
-              <th>Download</th>
-              <th>Manage</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for row in history_items %}
-            <tr data-file="{{ row.file_name }}" data-acc="{{ row.accuracy }}">
-              <td>
-                <input type="checkbox" class="row-chk" name="selected_files" value="{{ row.stem }}" data-file="{{ row.file_name }}" form="selected-export-form" checked />
-              </td>
-              <td><strong>{{ row.file_name }}</strong></td>
-              <td>{{ row.invoice_type }}</td>
-              <td>{{ row.language }}</td>
-              <td>{{ row.invoice_no }}</td>
-              <td>{{ row.total_amount }}</td>
-              <td><span class="pill {% if row.accuracy < 50 %}pill-warn{% else %}pill-ok{% endif %}">{{ row.accuracy }}%</span></td>
-              <td>
-                {% if row.excel_file %}
-                  <a class="btn-dl" href="{{ url('download_file', args=[row.excel_file]) }}">Download .xlsx</a>
-                {% else %}—{% endif %}
-              </td>
-              <td>
-                <form method="post" action="{{ url('delete_history_item', args=[row.stem]) }}" style="margin:0;" onsubmit="return confirm('Delete {{ row.file_name }} from history?');">
-                  <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}" />
-                  <button type="submit" class="btn-del-sm">Delete</button>
-                </form>
-              </td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-
-      {% if master_rows %}
-      <div class="section-box">
-        <h2>Selected History Files — Full Extracted Fields</h2>
-        <div class="table-wrap">
-          <table id="filteredHistoryDataTable">
             <thead>
               <tr>
                 {% for col in master_columns %}
@@ -668,7 +767,7 @@
             </thead>
             <tbody>
               {% for row in master_rows %}
-              <tr data-file="{{ row.get('PDF_File', '') }}">
+              <tr>
                 {% for col in master_columns %}
                   <td>{{ row[col] if row[col] not in (None, "", "nan", "NaN", "None") else "-" }}</td>
                 {% endfor %}
@@ -677,260 +776,227 @@
             </tbody>
           </table>
         </div>
-      </div>
-      {% endif %}
-      {% else %}
-        <p class="sub">History is empty. Upload PDF invoices in Upload &amp; Extract to begin.</p>
-      {% endif %}
-    </div>
-
-    <!-- TAB 3: MASTER EXCEL -->
-    <div id="tab-master" class="tab-panel">
-      {% if master_rows %}
-      <h2>Master Excel File (extracted_invoices.xlsx)</h2>
-      <p style="margin-bottom:0.75rem;">
-        <a class="btn-dl" href="{{ url('download_file', args=['extracted_invoices.xlsx']) }}">&#11015; Download Master Excel (extracted_invoices.xlsx)</a>
-      </p>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              {% for col in master_columns %}
-                <th>{{ col }}</th>
-              {% endfor %}
-            </tr>
-          </thead>
-          <tbody>
-            {% for row in master_rows %}
-            <tr>
-              {% for col in master_columns %}
-                <td>{{ row[col] if row[col] not in (None, "", "nan", "NaN", "None") else "-" }}</td>
-              {% endfor %}
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-      {% else %}
-        <p class="sub">No master Excel file generated yet.</p>
-      {% endif %}
-    </div>
-
-    <!-- TAB 4: EXPORTS & DATABASES (Identical 6-column format for all 5 sources) -->
-    <div id="tab-exports" class="tab-panel">
-      <h2>Exports &amp; Databases</h2>
-      <p class="sub">Select a destination to inspect saved batches/records in a clean archive view.</p>
-
-      <div class="db-pill-bar">
-        <button type="button" class="db-pill-btn active" onclick="switchDbPill('db-excel', this)">Excel</button>
-        <button type="button" class="db-pill-btn" onclick="switchDbPill('db-sqlite', this)">SQLite3</button>
-        <button type="button" class="db-pill-btn" onclick="switchDbPill('db-mysql', this)">MySQL</button>
-        <button type="button" class="db-pill-btn" onclick="switchDbPill('db-oracle', this)">Oracle</button>
-        <button type="button" class="db-pill-btn" onclick="switchDbPill('db-snowflake', this)">Snowflake</button>
+        {% else %}
+          <p class="sub">No master Excel file generated yet.</p>
+        {% endif %}
       </div>
 
-      <!-- 1. EXCEL -->
-      <div id="db-excel" class="db-sub-panel active">
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Batch File</th>
-                <th>Date &amp; Time</th>
-                <th>Invoices Count</th>
-                <th>Size</th>
-                <th>Download</th>
-                <th>Manage</th>
-              </tr>
-            </thead>
-            <tbody>
-              {% if batch_archives %}
-                {% for b in batch_archives %}
-                <tr>
-                  <td><strong>{{ b.file_name }}</strong></td>
-                  <td>{{ b.created_at }}</td>
-                  <td>{{ b.invoice_count }}</td>
-                  <td>{{ b.size_kb }} KB</td>
-                  <td><a class="btn-dl" href="{{ url('download_file', args=[b.file_name]) }}">Download .xlsx</a></td>
-                  <td>
-                    <form method="post" action="{{ url('delete_batch_file', args=[b.file_name]) }}" style="margin:0;" onsubmit="return confirm('Delete batch file {{ b.file_name }}?');">
-                      <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}" />
-                      <button type="submit" class="btn-del-sm">Delete</button>
-                    </form>
-                  </td>
-                </tr>
-                {% endfor %}
-              {% else %}
-                <tr>
-                  <td colspan="6" style="text-align:center; color:var(--muted); padding:1.5rem;">
-                    No Excel batch files saved yet.
-                  </td>
-                </tr>
-              {% endif %}
-            </tbody>
-          </table>
+      <!-- TAB 4: EXPORTS & DATABASES -->
+      <div id="tab-exports" class="tab-panel">
+        <h2>Exports &amp; Databases</h2>
+        <p class="sub">Select a destination to inspect saved batches/records in a clean archive view.</p>
+
+        <div class="db-pill-bar">
+          <button type="button" class="db-pill-btn active" onclick="switchDbPill('db-excel', this)">Excel</button>
+          <button type="button" class="db-pill-btn" onclick="switchDbPill('db-sqlite', this)">SQLite3</button>
+          <button type="button" class="db-pill-btn" onclick="switchDbPill('db-mysql', this)">MySQL</button>
+          <button type="button" class="db-pill-btn" onclick="switchDbPill('db-oracle', this)">Oracle</button>
+          <button type="button" class="db-pill-btn" onclick="switchDbPill('db-snowflake', this)">Snowflake</button>
         </div>
-      </div>
 
-      <!-- 2. SQLITE3 -->
-      <div id="db-sqlite" class="db-sub-panel">
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Batch File</th>
-                <th>Date &amp; Time</th>
-                <th>Invoices Count</th>
-                <th>Size</th>
-                <th>Download</th>
-                <th>Manage</th>
-              </tr>
-            </thead>
-            <tbody>
-              {% if sqlite_rows %}
-                {% for r in sqlite_rows %}
+        <!-- 1. EXCEL -->
+        <div id="db-excel" class="db-sub-panel active">
+          <div class="table-wrap">
+            <table>
+              <thead>
                 <tr>
-                  <td><strong>{{ r.get('file_name') or r.get('pdf_file') or r.get('filename') or r.get('invoice_no') or r.get('name') or '—' }}</strong></td>
-                  <td>{{ r.get('created_at') or r.get('uploaded_at') or r.get('invoice_date') or '—' }}</td>
-                  <td>{{ r.get('count') or 1 }}</td>
-                  <td><span class="pill pill-ok"><span class="pill-dot"></span>SQLite3</span></td>
-                  <td><span class="sub">db.sqlite3</span></td>
-                  <td>
-  <form method="post" action="{{ url('delete_sqlite_batch', args=[r.batch_key]) }}" style="margin:0;" onsubmit="return confirm('Delete SQLite3 batch {{ r.file_name }}?');">
-    <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}" />
-    <button type="submit" class="btn-del-sm">Delete</button>
-  </form>
-</td>
+                  <th>Batch File</th>
+                  <th>Date &amp; Time</th>
+                  <th>Invoices Count</th>
+                  <th>Size</th>
+                  <th>Download</th>
+                  <th>Manage</th>
                 </tr>
-                {% endfor %}
-              {% else %}
-                <tr>
-                  <td colspan="6" style="text-align:center; color:var(--muted); padding:1.5rem;">
-                    No SQLite3 records found in <code>db.sqlite3</code>.
-                  </td>
-                </tr>
-              {% endif %}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {% if batch_archives %}
+                  {% for b in batch_archives %}
+                  <tr>
+                    <td><strong>{{ b.file_name }}</strong></td>
+                    <td>{{ b.created_at }}</td>
+                    <td>{{ b.invoice_count }}</td>
+                    <td>{{ b.size_kb }} KB</td>
+                    <td><a class="btn-dl" href="{{ url('download_file', args=[b.file_name]) }}">Download .xlsx</a></td>
+                    <td>
+                      <form method="post" action="{{ url('delete_batch_file', args=[b.file_name]) }}" style="margin:0;" onsubmit="return confirm('Delete batch file {{ b.file_name }}?');">
+                        <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}" />
+                        <button type="submit" class="btn-del-sm">Delete</button>
+                      </form>
+                    </td>
+                  </tr>
+                  {% endfor %}
+                {% else %}
+                  <tr>
+                    <td colspan="6" style="text-align:center; color:var(--muted); padding:1.5rem;">
+                      No Excel batch files saved yet.
+                    </td>
+                  </tr>
+                {% endif %}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
 
-      <!-- 3. MYSQL -->
-      <div id="db-mysql" class="db-sub-panel">
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Batch File</th>
-                <th>Date &amp; Time</th>
-                <th>Invoices Count</th>
-                <th>Size</th>
-                <th>Download</th>
-                <th>Manage</th>
-              </tr>
-            </thead>
-            <tbody>
-              {% if mysql_rows %}
-                {% for r in mysql_rows %}
+        <!-- 2. SQLITE3 -->
+        <div id="db-sqlite" class="db-sub-panel">
+          <div class="table-wrap">
+            <table>
+              <thead>
                 <tr>
-                  <td><strong>{{ r.get('file_name') or r.get('pdf_file') or r.get('filename') or r.get('invoice_no') or r.get('name') or '—' }}</strong></td>
-                  <td>{{ r.get('created_at') or r.get('uploaded_at') or r.get('invoice_date') or '—' }}</td>
-                  <td>{{ r.get('count') or 1 }}</td>
-                  <td><span class="pill pill-ok"><span class="pill-dot"></span>MySQL</span></td>
-                  <td><span class="sub">MySQL</span></td>
-                  <td>
-  <form method="post" action="{{ url('delete_mysql_batch', args=[r.batch_key]) }}" style="margin:0;" onsubmit="return confirm('Delete MySQL batch {{ r.file_name }}?');">
-    <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}" />
-    <button type="submit" class="btn-del-sm">Delete</button>
-  </form>
-</td>
+                  <th>Batch File</th>
+                  <th>Date &amp; Time</th>
+                  <th>Invoices Count</th>
+                  <th>Size</th>
+                  <th>Download</th>
+                  <th>Manage</th>
                 </tr>
-                {% endfor %}
-              {% else %}
-                <tr>
-                  <td colspan="6" style="text-align:center; color:var(--muted); padding:1.5rem;">
-                    MySQL is not configured in <code>.env</code> yet — no records to display.
-                  </td>
-                </tr>
-              {% endif %}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {% if sqlite_rows %}
+                  {% for r in sqlite_rows %}
+                  <tr>
+                    <td><strong>{{ r.get('file_name') or r.get('pdf_file') or r.get('filename') or r.get('invoice_no') or r.get('name') or '—' }}</strong></td>
+                    <td>{{ r.get('created_at') or r.get('uploaded_at') or r.get('invoice_date') or '—' }}</td>
+                    <td>{{ r.get('count') or 1 }}</td>
+                    <td><span class="pill pill-ok"><span class="pill-dot"></span>SQLite3</span></td>
+                    <td><span class="sub">db.sqlite3</span></td>
+                    <td>
+                      <form method="post" action="{{ url('delete_sqlite_batch', args=[r.batch_key]) }}" style="margin:0;" onsubmit="return confirm('Delete SQLite3 batch {{ r.file_name }}?');">
+                        <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}" />
+                        <button type="submit" class="btn-del-sm">Delete</button>
+                      </form>
+                    </td>
+                  </tr>
+                  {% endfor %}
+                {% else %}
+                  <tr>
+                    <td colspan="6" style="text-align:center; color:var(--muted); padding:1.5rem;">
+                      No SQLite3 records found in <code>db.sqlite3</code>.
+                    </td>
+                  </tr>
+                {% endif %}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
 
-      <!-- 4. ORACLE -->
-      <div id="db-oracle" class="db-sub-panel">
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Batch File</th>
-                <th>Date &amp; Time</th>
-                <th>Invoices Count</th>
-                <th>Size</th>
-                <th>Download</th>
-                <th>Manage</th>
-              </tr>
-            </thead>
-            <tbody>
-              {% if oracle_rows %}
-                {% for r in oracle_rows %}
+        <!-- 3. MYSQL -->
+        <div id="db-mysql" class="db-sub-panel">
+          <div class="table-wrap">
+            <table>
+              <thead>
                 <tr>
-                  <td><strong>{{ r.get('file_name') or r.get('pdf_file') or r.get('filename') or r.get('invoice_no') or r.get('name') or '—' }}</strong></td>
-                  <td>{{ r.get('created_at') or r.get('uploaded_at') or r.get('invoice_date') or '—' }}</td>
-                  <td>{{ r.get('count') or 1 }}</td>
-                  <td><span class="pill pill-ok"><span class="pill-dot"></span>Oracle</span></td>
-                  <td><span class="sub">Oracle</span></td>
-                  <td><button type="button" class="btn-del-sm" disabled>Delete</button></td>
+                  <th>Batch File</th>
+                  <th>Date &amp; Time</th>
+                  <th>Invoices Count</th>
+                  <th>Size</th>
+                  <th>Download</th>
+                  <th>Manage</th>
                 </tr>
-                {% endfor %}
-              {% else %}
-                <tr>
-                  <td colspan="6" style="text-align:center; color:var(--muted); padding:1.5rem;">
-                    Oracle is not configured in <code>.env</code> yet — no records to display.
-                  </td>
-                </tr>
-              {% endif %}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {% if mysql_rows %}
+                  {% for r in mysql_rows %}
+                  <tr>
+                    <td><strong>{{ r.get('file_name') or r.get('pdf_file') or r.get('filename') or r.get('invoice_no') or r.get('name') or '—' }}</strong></td>
+                    <td>{{ r.get('created_at') or r.get('uploaded_at') or r.get('invoice_date') or '—' }}</td>
+                    <td>{{ r.get('count') or 1 }}</td>
+                    <td><span class="pill pill-ok"><span class="pill-dot"></span>MySQL</span></td>
+                    <td><span class="sub">MySQL</span></td>
+                    <td>
+                      <form method="post" action="{{ url('delete_mysql_batch', args=[r.batch_key]) }}" style="margin:0;" onsubmit="return confirm('Delete MySQL batch {{ r.file_name }}?');">
+                        <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}" />
+                        <button type="submit" class="btn-del-sm">Delete</button>
+                      </form>
+                    </td>
+                  </tr>
+                  {% endfor %}
+                {% else %}
+                  <tr>
+                    <td colspan="6" style="text-align:center; color:var(--muted); padding:1.5rem;">
+                      MySQL is not configured in <code>.env</code> yet — no records to display.
+                    </td>
+                  </tr>
+                {% endif %}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
 
-      <!-- 5. SNOWFLAKE -->
-      <div id="db-snowflake" class="db-sub-panel">
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Batch File</th>
-                <th>Date &amp; Time</th>
-                <th>Invoices Count</th>
-                <th>Size</th>
-                <th>Download</th>
-                <th>Manage</th>
-              </tr>
-            </thead>
-            <tbody>
-              {% if snowflake_rows %}
-                {% for r in snowflake_rows %}
+        <!-- 4. ORACLE -->
+        <div id="db-oracle" class="db-sub-panel">
+          <div class="table-wrap">
+            <table>
+              <thead>
                 <tr>
-                  <td><strong>{{ r.get('file_name') or r.get('pdf_file') or r.get('filename') or r.get('invoice_no') or r.get('name') or '—' }}</strong></td>
-                  <td>{{ r.get('created_at') or r.get('uploaded_at') or r.get('invoice_date') or '—' }}</td>
-                  <td>{{ r.get('count') or 1 }}</td>
-                  <td><span class="pill pill-ok"><span class="pill-dot"></span>Snowflake</span></td>
-                  <td><span class="sub">Snowflake</span></td>
-                  <td><button type="button" class="btn-del-sm" disabled>Delete</button></td>
+                  <th>Batch File</th>
+                  <th>Date &amp; Time</th>
+                  <th>Invoices Count</th>
+                  <th>Size</th>
+                  <th>Download</th>
+                  <th>Manage</th>
                 </tr>
-                {% endfor %}
-              {% else %}
+              </thead>
+              <tbody>
+                {% if oracle_rows %}
+                  {% for r in oracle_rows %}
+                  <tr>
+                    <td><strong>{{ r.get('file_name') or r.get('pdf_file') or r.get('filename') or r.get('invoice_no') or r.get('name') or '—' }}</strong></td>
+                    <td>{{ r.get('created_at') or r.get('uploaded_at') or r.get('invoice_date') or '—' }}</td>
+                    <td>{{ r.get('count') or 1 }}</td>
+                    <td><span class="pill pill-ok"><span class="pill-dot"></span>Oracle</span></td>
+                    <td><span class="sub">Oracle</span></td>
+                    <td><button type="button" class="btn-del-sm" disabled>Delete</button></td>
+                  </tr>
+                  {% endfor %}
+                {% else %}
+                  <tr>
+                    <td colspan="6" style="text-align:center; color:var(--muted); padding:1.5rem;">
+                      Oracle is not configured in <code>.env</code> yet — no records to display.
+                    </td>
+                  </tr>
+                {% endif %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 5. SNOWFLAKE -->
+        <div id="db-snowflake" class="db-sub-panel">
+          <div class="table-wrap">
+            <table>
+              <thead>
                 <tr>
-                  <td colspan="6" style="text-align:center; color:var(--muted); padding:1.5rem;">
-                    Snowflake is not configured in <code>.env</code> yet — no records to display.
-                  </td>
+                  <th>Batch File</th>
+                  <th>Date &amp; Time</th>
+                  <th>Invoices Count</th>
+                  <th>Size</th>
+                  <th>Download</th>
+                  <th>Manage</th>
                 </tr>
-              {% endif %}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {% if snowflake_rows %}
+                  {% for r in snowflake_rows %}
+                  <tr>
+                    <td><strong>{{ r.get('file_name') or r.get('pdf_file') or r.get('filename') or r.get('invoice_no') or r.get('name') or '—' }}</strong></td>
+                    <td>{{ r.get('created_at') or r.get('uploaded_at') or r.get('invoice_date') or '—' }}</td>
+                    <td>{{ r.get('count') or 1 }}</td>
+                    <td><span class="pill pill-ok"><span class="pill-dot"></span>Snowflake</span></td>
+                    <td><span class="sub">Snowflake</span></td>
+                    <td><button type="button" class="btn-del-sm" disabled>Delete</button></td>
+                  </tr>
+                  {% endfor %}
+                {% else %}
+                  <tr>
+                    <td colspan="6" style="text-align:center; color:var(--muted); padding:1.5rem;">
+                      Snowflake is not configured in <code>.env</code> yet — no records to display.
+                    </td>
+                  </tr>
+                {% endif %}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
     </div>
@@ -951,19 +1017,32 @@
       document.getElementById(panelId).classList.add("active");
     }
 
-    // Theme toggle (saved in localStorage so it persists after upload/reload)
+    // Global Light/Dark Mode synced with all 4 portals & open tabs via invoiceai_theme
     var themeToggle = document.getElementById("themeToggle");
     var htmlEl = document.documentElement;
 
-    var savedTheme = localStorage.getItem("invoiceai_theme") || "dark";
-    htmlEl.setAttribute("data-theme", savedTheme);
-    themeToggle.textContent = savedTheme === "dark" ? "☀️ Light Mode" : "🌙 Dark Mode";
+    function applyTheme(t) {
+      var val = t === "dark" ? "dark" : "light";
+      htmlEl.setAttribute("data-theme", val);
+      localStorage.setItem("invoiceai_theme", val);
+      if (themeToggle) {
+        themeToggle.textContent = val === "dark" ? "☀️ Light Mode" : "🌙 Dark Mode";
+      }
+    }
 
-    themeToggle.addEventListener("click", function() {
-      var next = htmlEl.getAttribute("data-theme") === "dark" ? "light" : "dark";
-      htmlEl.setAttribute("data-theme", next);
-      localStorage.setItem("invoiceai_theme", next);
-      themeToggle.textContent = next === "dark" ? "☀️ Light Mode" : "🌙 Dark Mode";
+    applyTheme(localStorage.getItem("invoiceai_theme") || "light");
+
+    if (themeToggle) {
+      themeToggle.addEventListener("click", function() {
+        var next = htmlEl.getAttribute("data-theme") === "dark" ? "light" : "dark";
+        applyTheme(next);
+      });
+    }
+
+    window.addEventListener("storage", function(e) {
+      if (e.key === "invoiceai_theme" && (e.newValue === "light" || e.newValue === "dark")) {
+        applyTheme(e.newValue);
+      }
     });
 
     // Count Valid / Duplicate / Error KPIs from batch results table

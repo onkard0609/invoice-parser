@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Upload Invoice</title>
+  <style>
+    body { font-family: Arial, sans-serif; background: #f1f5f9; margin: 0; color: #0f172a; }
+    header { background: #0f172a; color: #fff; padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; }
+    .container { max-width: 520px; margin: 40px auto; background: #fff; padding: 28px; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
+    label { display: block; margin-top: 14px; font-weight: bold; font-size: 14px; }
+    input[type="file"] { width: 100%; padding: 10px; margin-top: 8px; border: 1px solid #cbd5e1; border-radius: 6px; box-sizing: border-box; }
+    .row { display: flex; align-items: center; gap: 8px; margin-top: 18px; }
+    button { margin-top: 22px; width: 100%; padding: 12px; background: #2563eb; color: #fff; border: none; border-radius: 6px; font-size: 15px; font-weight: bold; cursor: pointer; }
+    button:hover { background: #1d4ed8; }
+    a { color: #93c5fd; text-decoration: none; }
+    .err { color: #dc2626; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>Kan Invoice Platform — Upload</strong>
+    <a href="/portal/">← Back to Dashboard</a>
+  </header>
+  <div class="container">
+    <h2 style="margin-top:0;">Upload Invoice (Auto-Extract)</h2>
+    <p style="color:#64748b; font-size:14px; margin-top:4px;">Just choose your file — Invoice No, Vendor, Amount, and Due Date will be extracted automatically.</p>
+    {% if error %}<div class="err">{{ error }}</div>{% endif %}
+    <form method="post" enctype="multipart/form-data">
+      {{ csrf_input }}
+      <label>Invoice File (PDF / Image / DOCX / XLSX / CSV / TXT)</label>
+      <input type="file" name="invoice_file" required>
+
+      <div class="row">
+        <input type="checkbox" id="urgent" name="is_urgent">
+        <label for="urgent" style="margin:0; font-weight:normal;">Mark as <strong>Urgent (24h SLA)</strong></label>
+      </div>
+
+      <button type="submit">Upload &amp; Auto-Extract →</button>
+    </form>
+  </div>
+</body>
+</html>
