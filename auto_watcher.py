@@ -1,4 +1,6 @@
+import hashlib
 import re
+import sqlite3
 import time
 import shutil
 import json
@@ -22,11 +24,13 @@ from parser_web.views import (
     rebuild_master_excel,
 )
 
-WATCH_DIR = Path("incoming_invoices")
-PROCESSED_DIR = WATCH_DIR / "processed"
-SKIPPED_DIR = WATCH_DIR / "skipped"
-FAILED_DIR = WATCH_DIR / "failed"
-NEEDS_PWD_DIR = WATCH_DIR / "needs_password"
+BASE_DIR = Path(__file__).resolve().parent
+WATCH_DIR = BASE_DIR / "incoming_invoices"
+PROCESSED_DIR = BASE_DIR / "processed"
+SKIPPED_DIR = BASE_DIR / "skipped"
+FAILED_DIR = BASE_DIR / "failed"
+NEEDS_PWD_DIR = BASE_DIR / "needs_password"
+DB_PATH = BASE_DIR / "db.sqlite3"
 
 for d in (
     WATCH_DIR,
@@ -39,9 +43,59 @@ for d in (
 ):
     d.mkdir(parents=True, exist_ok=True)
 
-# ---------------------------------------------------------------------------
-# Universal Line-by-Line Header Classifier (Keeps EVERY Line in Excel)
-# ---------------------------------------------------------------------------
+
+def _sha256_path(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fp:
+        for chunk in iter(lambda: fp.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _update_upload_attempt_status(filename: str, status: str, file_hash: str = "", failure_reason: str = ""):
+    """Sync upload_attempts and global_invoice_hashes in SQLite."""
+    if not DB_PATH.exists():
+        return
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        conn = sqlite3.connect(str(DB_PATH), timeout=30.0)
+        cur = conn.cursor()
+        cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='upload_attempts'")
+        if cur.fetchone():
+            cur.execute(
+                """
+                UPDATE upload_attempts
+                SET status = ?, processed_at = ?, failure_reason = ?
+                WHERE saved_filename = ?
+                """,
+                (status, now_str, failure_reason, filename),
+            )
+        if status == "Uploaded" and file_hash:
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS global_invoice_hashes (
+                    file_hash TEXT PRIMARY KEY,
+                    first_filename TEXT NOT NULL,
+                    source_company TEXT DEFAULT '',
+                    source_user TEXT DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'Uploaded',
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            cur.execute(
+                """
+                INSERT OR IGNORE INTO global_invoice_hashes (file_hash, first_filename, status, created_at)
+                VALUES (?, ?, 'Uploaded', ?)
+                """,
+                (file_hash, filename, now_str),
+            )
+        conn.commit()
+        conn.close()
+    except Exception as exc:
+        print(f"[AUTO] Warning: could not update SQLite status for {filename}: {exc}")
+
+
 OLLAMA_URL = "http://localhost:11434/api/generate"
 OLLAMA_MODEL = "qwen2.5:3b"
 _HEADER_CACHE = {}
@@ -98,12 +152,10 @@ LABEL_ALIASES = {
     "uploaded_at": "Processed_At",
 }
 
-# Only skip internal metadata/raw dump columns — NEVER drop actual invoice lines
 INTERNAL_ONLY = {"Blocks", "Tables", "Raw_Text", "Line_Count", "Word_Count"}
 
 
 def _clean_value(val) -> str:
-    """Clean stray JSON quotes, trailing commas, markdown hashes."""
     if val is None:
         return ""
     s = str(val).strip()
@@ -128,7 +180,6 @@ def _to_float(val) -> float:
 
 
 def fix_structured_totals(structured: dict, file_path: Path) -> dict:
-    """Fix totals for CSV (including CSV saved as .md/.txt) and XLSX formula sheets."""
     ext = file_path.suffix.lower()
     raw_text = str(structured.get("Raw_Text", ""))
 
@@ -179,7 +230,6 @@ def fix_structured_totals(structured: dict, file_path: Path) -> dict:
 
 
 def ask_ollama_for_header(text: str) -> str:
-    """Ask local Ollama (qwen2.5:3b) to give ANY unknown line its exact 1-3 word header."""
     clean_text = text.strip()
     if clean_text in _HEADER_CACHE:
         return _HEADER_CACHE[clean_text]
@@ -187,10 +237,7 @@ def ask_ollama_for_header(text: str) -> str:
     prompt = (
         "You are an invoice data expert. Read this single line from an invoice "
         "and return ONLY a short, accurate 1 to 3 word Excel column header in "
-        "Title_Case_With_Underscores describing EXACTLY what this line is "
-        "(examples: PO_Number, Matter_Reference, Shipping_Address, Bank_Details, "
-        "Payment_Terms, Footer_Note, Line_Item_Row, Table_Header, Tax_Registration, "
-        "Vendor_Address, Customer_Address, CSV_Header_Row, CSV_Data_Row). "
+        "Title_Case_With_Underscores describing EXACTLY what this line is. "
         "Do NOT explain. Return ONLY the header name.\n\n"
         f"Line: {clean_text}"
     )
@@ -213,15 +260,12 @@ def ask_ollama_for_header(text: str) -> str:
 
 
 def classify_plain_text(text: str) -> str:
-    """Identify what a standalone line is and return an exact, descriptive header."""
     t = str(text).strip()
     tl = t.lower()
 
-    # Ignore blank lines, pure punctuation, or markdown divider lines
     if not t or t in ("-", "{", "}", "[", "]", "},", "],") or set(t) <= {"-", "=", "_", " ", "|", ":"}:
         return ""
 
-    # Detect CSV header/data rows saved as plain text
     if "," in t and t.count(",") >= 5:
         if any(h in tl for h in ("invoice_no", "item_description", "unit_price", "hsn_code")):
             return "CSV_Header_Row"
@@ -240,15 +284,10 @@ def classify_plain_text(text: str) -> str:
     if re.search(r"\b\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]\b", t):
         return "GSTIN"
 
-    # Everything else -> let local Ollama name the exact header
     return ask_ollama_for_header(t)
 
 
 def smart_header_normalize(structured: dict, filename: str) -> dict:
-    """
-    Keeps EVERY single line from the invoice in Excel,
-    giving each line its own meaningful column header (zero TEXT_LINE_* columns).
-    """
     result = {"File_Name": filename}
 
     def _add(header: str, value):
@@ -270,7 +309,6 @@ def smart_header_normalize(structured: dict, filename: str) -> dict:
         if key in INTERNAL_ONLY or key.startswith("Unnamed"):
             continue
 
-        # Classify every standalone TEXT_LINE_* with its exact header
         if key.startswith("TEXT_LINE_"):
             header = classify_plain_text(val)
             if header:
@@ -299,7 +337,6 @@ def smart_header_normalize(structured: dict, filename: str) -> dict:
                 _add("Due_Date", parts[1])
             continue
 
-        # Use known alias if available, otherwise clean Title_Case header from the key label
         k_low = key.lower().strip()
         header = LABEL_ALIASES.get(k_low)
         if not header:
@@ -309,9 +346,6 @@ def smart_header_normalize(structured: dict, filename: str) -> dict:
     return result
 
 
-# ---------------------------------------------------------------------------
-# Watcher & Processing Pipeline
-# ---------------------------------------------------------------------------
 def wait_until_ready(file_path: Path, timeout: int = 10) -> bool:
     last_size = -1
     for _ in range(timeout * 2):
@@ -362,6 +396,11 @@ def process_invoice(file_path: Path):
 
     print(f"[AUTO] Detected: {file_path.name}")
     try:
+        file_hash = _sha256_path(file_path)
+    except OSError:
+        file_hash = ""
+
+    try:
         now = datetime.now()
         uploaded_at_str = now.strftime("%Y-%m-%d %H:%M:%S")
         batch_stamp = now.strftime("%Y-%m-%d_%H-%M-%S")
@@ -378,13 +417,13 @@ def process_invoice(file_path: Path):
         if is_duplicate:
             cleanup_temp_outputs(json_path, excel_path)
             shutil.move(str(file_path), str(SKIPPED_DIR / file_path.name))
+            _update_upload_attempt_status(file_path.name, "Duplicate", file_hash=file_hash)
             print(f"[AUTO] Skipped duplicate (no Excel created): {file_path.name} | DB: {db_status}")
             return
 
         with open(json_path, "w", encoding="utf-8") as jf:
             json.dump(structured, jf, indent=2, ensure_ascii=False)
 
-        # Keep EVERY line with its own proper header (no 22-column limit, no TEXT_LINE_*)
         clean_row = smart_header_normalize(structured, file_path.name)
         batch_df = pd.DataFrame([clean_row]).fillna("-")
         batch_df.to_excel(excel_path, index=False)
@@ -410,6 +449,7 @@ def process_invoice(file_path: Path):
         rebuild_master_excel()
 
         shutil.move(str(file_path), str(PROCESSED_DIR / file_path.name))
+        _update_upload_attempt_status(file_path.name, "Uploaded", file_hash=file_hash)
         print(f"[AUTO] Done: {file_path.name} | Batch: {batch_path.name} | DB: {db_status}")
 
     except PDFPasswordIncorrect:
@@ -417,6 +457,7 @@ def process_invoice(file_path: Path):
             shutil.move(str(file_path), str(NEEDS_PWD_DIR / file_path.name))
         except Exception:
             pass
+        _update_upload_attempt_status(file_path.name, "Failed", failure_reason="Password-protected PDF")
         print(f"[AUTO] Moved to needs_password/: {file_path.name}")
 
     except Exception as exc:
@@ -426,6 +467,7 @@ def process_invoice(file_path: Path):
                 shutil.move(str(file_path), str(NEEDS_PWD_DIR / file_path.name))
             except Exception:
                 pass
+            _update_upload_attempt_status(file_path.name, "Failed", failure_reason="Password-protected / encrypted file")
             print(f"[AUTO] Moved to needs_password/: {file_path.name}")
         else:
             print(f"[AUTO] Error on {file_path.name}: {exc}")
@@ -433,6 +475,7 @@ def process_invoice(file_path: Path):
                 shutil.move(str(file_path), str(FAILED_DIR / file_path.name))
             except Exception:
                 pass
+            _update_upload_attempt_status(file_path.name, "Failed", failure_reason=str(exc)[:300])
 
 
 class InvoiceHandler(FileSystemEventHandler):

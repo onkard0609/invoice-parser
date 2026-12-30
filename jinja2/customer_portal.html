@@ -55,7 +55,9 @@
     .formats-note { font-size: 12px; color: var(--muted); margin-top: 8px; }
     .btn-orange { background: var(--orange); color: #fff; border: none; padding: 10px 22px; border-radius: 8px; font-size: 14px; font-weight: 700; cursor: pointer; }
     .btn-orange:hover { background: var(--orange-hover); }
+    .btn-orange:disabled { opacity: 0.6; cursor: not-allowed; }
     .msg { display: inline-block; margin-left: 12px; background: #dcfce7; color: #166534; padding: 8px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; }
+    .msg.error { background: #fee2e2; color: #991b1b; }
 
     .tabs { display: flex; gap: 8px; }
     .tab-btn { background: #f3f4f6; color: #374151; border: 1px solid var(--border); padding: 7px 14px; border-radius: 8px; font-size: 12px; font-weight: 700; cursor: pointer; }
@@ -143,7 +145,7 @@
             <input type="file" name="invoice_files" multiple required>
             <div class="formats-note">Supports PDF, XLS, XLSX, CSV, PNG, JPG, JPEG, WEBP, DOC, DOCX, MD, TXT, XML, and more</div>
           </div>
-          <button type="submit" class="btn-orange">Upload File(s) →</button>
+          <button type="submit" id="upload-btn" class="btn-orange">Upload File(s) →</button>
           <span id="upload-msg" class="msg" style="{% if not message %}display:none;{% endif %}">{{ message }}</span>
         </form>
       </div>
@@ -180,6 +182,15 @@
     let currentTab = 'recent';
     let lastSubmissions = [];
 
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
     function switchTab(tab) {
       currentTab = tab;
       document.getElementById('tab-recent').classList.toggle('active', tab === 'recent');
@@ -204,14 +215,21 @@
       }
 
       const rows = currentTab === 'recent' ? lastSubmissions.slice(0, 5) : lastSubmissions;
-      tbody.innerHTML = rows.map(item => `
-        <tr>
-          <td>${item.name}</td>
-          <td><span class="badge ${item.status_class}">${item.status}</span></td>
-          <td>${item.updated}</td>
-          <td><button type="button" class="btn-del" onclick="deleteInvoice('${item.name.replace(/'/g, "\\'")}')">Delete</button></td>
-        </tr>
-      `).join('');
+      tbody.innerHTML = rows.map(item => {
+        const safeName = escapeHtml(item.name);
+        const safeJsName = JSON.stringify(item.name);
+        const safeStatus = escapeHtml(item.status);
+        const safeClass = escapeHtml(item.status_class);
+        const safeUpdated = escapeHtml(item.updated);
+        return `
+          <tr>
+            <td>${safeName}</td>
+            <td><span class="badge ${safeClass}">${safeStatus}</span></td>
+            <td>${safeUpdated}</td>
+            <td><button type="button" class="btn-del" onclick='deleteInvoice(${safeJsName})'>Delete</button></td>
+          </tr>
+        `;
+      }).join('');
 
       if (currentTab === 'recent' && lastSubmissions.length > 5) {
         foot.innerHTML = `Showing 5 of ${lastSubmissions.length} invoices — <a onclick="switchTab('history')">View all in History →</a>`;
@@ -231,12 +249,20 @@
       fd.append('filename', filename);
       fd.append('csrfmiddlewaretoken', getCsrfToken());
       const res = await fetch('/customer/delete/', { method: 'POST', body: fd });
+      if (res.status === 401) {
+        window.location.href = '/customer/login/';
+        return;
+      }
       if (res.ok) await refreshStatusLive();
     }
 
     async function refreshStatusLive() {
       try {
         const res = await fetch('/customer/status/', { cache: 'no-store' });
+        if (res.status === 401) {
+          window.location.href = '/customer/login/';
+          return;
+        }
         if (!res.ok) return;
         const data = await res.json();
         document.getElementById('stat-total').textContent = data.counts.total;
@@ -251,17 +277,41 @@
 
     const uploadForm = document.getElementById('upload-form');
     const uploadMsg = document.getElementById('upload-msg');
+    const uploadBtn = document.getElementById('upload-btn');
     if (uploadForm) {
       uploadForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         const fd = new FormData(uploadForm);
         const fileCount = uploadForm.querySelector('input[type="file"]').files.length;
-        const res = await fetch('/customer/', { method: 'POST', body: fd });
-        if (res.ok) {
-          uploadForm.reset();
-          uploadMsg.textContent = `Submitted ${fileCount} file(s). Checking database & updating status...`;
-          uploadMsg.style.display = 'inline-block';
-          await refreshStatusLive();
+        uploadBtn.disabled = true;
+        uploadMsg.className = 'msg';
+        uploadMsg.textContent = `Uploading ${fileCount} file(s)...`;
+        uploadMsg.style.display = 'inline-block';
+
+        try {
+          const res = await fetch('/customer/', { method: 'POST', body: fd });
+          if (res.status === 401) {
+            window.location.href = '/customer/login/';
+            return;
+          }
+          if (res.ok) {
+            const html = await res.text();
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+            const serverMsgEl = doc.getElementById('upload-msg');
+            const serverMsg = serverMsgEl ? serverMsgEl.textContent.trim() : '';
+            uploadForm.reset();
+            uploadMsg.textContent = serverMsg || `Submitted ${fileCount} file(s). Status updated below.`;
+            uploadMsg.style.display = 'inline-block';
+            await refreshStatusLive();
+          } else {
+            uploadMsg.className = 'msg error';
+            uploadMsg.textContent = `Upload failed (HTTP ${res.status}). Please try again.`;
+          }
+        } catch (err) {
+          uploadMsg.className = 'msg error';
+          uploadMsg.textContent = 'Network error while uploading. Please try again.';
+        } finally {
+          uploadBtn.disabled = false;
         }
       });
     }

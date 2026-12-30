@@ -21,6 +21,5 @@ urlpatterns = [
     path("company-dashboard/", workflow_views.company_dashboard, name="company_dashboard"),
     path("customer/manage-users/", workflow_views.manage_users, name="manage_users"),
     path("company-dashboard/export/", workflow_views.company_export_excel, name="company_export_excel"),
-    path("company-dashboard/export/", workflow_views.company_export_excel, name="company_export_excel"),
     path("company-dashboard/download/", workflow_views.company_download_invoice, name="company_download_invoice"),
 ]

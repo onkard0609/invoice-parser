@@ -20,6 +20,12 @@ NEEDS_PW_DIR = BASE_DIR / "needs_password"
 OUTPUT_DIR = BASE_DIR / "output"
 DB_PATH = BASE_DIR / "db.sqlite3"
 
+# Legacy watcher subdirectories (for backward-compatible backfill & hash scanning)
+LEGACY_PROCESSED_DIR = BASE_INCOMING / "processed"
+LEGACY_SKIPPED_DIR = BASE_INCOMING / "skipped"
+LEGACY_FAILED_DIR = BASE_INCOMING / "failed"
+LEGACY_NEEDS_PW_DIR = BASE_INCOMING / "needs_password"
+
 for _d in (BASE_INCOMING, PROCESSED_DIR, SKIPPED_DIR, FAILED_DIR, NEEDS_PW_DIR):
     _d.mkdir(parents=True, exist_ok=True)
 
@@ -44,18 +50,7 @@ DEFAULT_COMPANIES = [
 
 
 def _get_conn():
-    return sqlite3.connect(str(DB_PATH))
-
-
-def _sha256_uploaded_file(f) -> str:
-    if hasattr(f, "seek"):
-        f.seek(0)
-    h = hashlib.sha256()
-    for chunk in f.chunks():
-        h.update(chunk)
-    if hasattr(f, "seek"):
-        f.seek(0)
-    return h.hexdigest()
+    return sqlite3.connect(str(DB_PATH), timeout=30.0)
 
 
 def _sha256_path(path: Path) -> str:
@@ -64,55 +59,6 @@ def _sha256_path(path: Path) -> str:
         for chunk in iter(lambda: fp.read(65536), b""):
             h.update(chunk)
     return h.hexdigest()
-
-
-def _backfill_upload_attempts_from_disk():
-    """Recover any earlier PORTAL_ files from disk into upload_attempts without overwriting existing rows."""
-    folder_map = [
-        (PROCESSED_DIR, "Uploaded"),
-        (SKIPPED_DIR, "Duplicate"),
-        (FAILED_DIR, "Failed"),
-        (NEEDS_PW_DIR, "Failed"),
-        (BASE_INCOMING, "Remaining"),
-    ]
-    conn = _get_conn()
-    try:
-        cur = conn.cursor()
-        for folder, status_label in folder_map:
-            if not folder.exists():
-                continue
-            for p in folder.iterdir():
-                if not p.is_file() or not p.name.startswith("PORTAL_"):
-                    continue
-                cur.execute("SELECT 1 FROM upload_attempts WHERE saved_filename = ?", (p.name,))
-                if cur.fetchone():
-                    continue
-                try:
-                    fhash = _sha256_path(p)
-                except OSError:
-                    fhash = ""
-                mtime = datetime.fromtimestamp(p.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S")
-                processed_at = mtime if status_label in ("Uploaded", "Failed", "Duplicate") else ""
-                cur.execute(
-                    """
-                    INSERT OR IGNORE INTO upload_attempts
-                        (company_id, username, saved_filename, orig_filename, file_hash, status, created_at, processed_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        _extract_company_from_filename(p.name),
-                        _extract_user_from_filename(p.name),
-                        p.name,
-                        _strip_portal_prefix(p.name),
-                        fhash,
-                        status_label,
-                        mtime,
-                        processed_at,
-                    ),
-                )
-        conn.commit()
-    finally:
-        conn.close()
 
 
 def _init_users_db():
@@ -195,14 +141,28 @@ def _init_users_db():
             )
             """
         )
+        # Global authoritative duplicate index across ALL companies, users, and roles
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS global_invoice_hashes (
+                file_hash TEXT PRIMARY KEY,
+                first_filename TEXT NOT NULL,
+                source_company TEXT DEFAULT '',
+                source_user TEXT DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'Uploaded',
+                created_at TEXT NOT NULL
+            )
+            """
+        )
 
-        # Safe migrations for Company Admin & permanent history features
+        # Safe migrations
         for sql in (
             "ALTER TABLE portal_users ADD COLUMN email TEXT DEFAULT ''",
             "ALTER TABLE portal_users ADD COLUMN is_active INTEGER DEFAULT 1",
             "ALTER TABLE companies ADD COLUMN verified_domain TEXT DEFAULT ''",
             "ALTER TABLE companies ADD COLUMN notify_email TEXT DEFAULT ''",
             "ALTER TABLE upload_attempts ADD COLUMN processed_at TEXT DEFAULT ''",
+            "ALTER TABLE upload_attempts ADD COLUMN failure_reason TEXT DEFAULT ''",
         ):
             try:
                 cur.execute(sql)
@@ -216,22 +176,104 @@ def _init_users_db():
                 (now_str,),
             )
 
-        for username, raw_pw, role, company_id in DEFAULT_USERS:
-            cur.execute("SELECT 1 FROM portal_users WHERE username = ?", (username,))
-            if not cur.fetchone():
+        # Seed default users ONLY when portal_users is completely empty
+        cur.execute("SELECT COUNT(*) FROM portal_users")
+        if cur.fetchone()[0] == 0:
+            for username, raw_pw, role, company_id in DEFAULT_USERS:
                 cur.execute(
                     "INSERT INTO portal_users (username, password_hash, role, company_id, created_at) VALUES (?, ?, ?, ?, ?)",
                     (username, make_password(raw_pw), role, company_id, now_str),
                 )
 
-        for cid, dname, status, plan in DEFAULT_COMPANIES:
-            cur.execute("SELECT 1 FROM companies WHERE company_id = ?", (cid,))
-            if not cur.fetchone():
+        # Seed default companies ONLY when companies table is completely empty
+        cur.execute("SELECT COUNT(*) FROM companies")
+        if cur.fetchone()[0] == 0:
+            for cid, dname, status, plan in DEFAULT_COMPANIES:
                 cur.execute(
                     "INSERT INTO companies (company_id, display_name, status, plan, created_at) VALUES (?, ?, ?, ?, ?)",
                     (cid, dname, status, plan, now_str),
                 )
 
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _backfill_global_hashes_and_attempts():
+    """
+    Safely index all previously extracted invoices from BOTH current and legacy folders
+    into global_invoice_hashes and upload_attempts without deleting or overwriting records.
+    """
+    folder_map = [
+        (PROCESSED_DIR, "Uploaded"),
+        (LEGACY_PROCESSED_DIR, "Uploaded"),
+        (SKIPPED_DIR, "Duplicate"),
+        (LEGACY_SKIPPED_DIR, "Duplicate"),
+        (FAILED_DIR, "Failed"),
+        (LEGACY_FAILED_DIR, "Failed"),
+        (NEEDS_PW_DIR, "Failed"),
+        (LEGACY_NEEDS_PW_DIR, "Failed"),
+        (BASE_INCOMING, "Remaining"),
+    ]
+    conn = _get_conn()
+    try:
+        cur = conn.cursor()
+        # Promote any existing 'Uploaded' rows from upload_attempts into global_invoice_hashes
+        cur.execute(
+            """
+            INSERT OR IGNORE INTO global_invoice_hashes (file_hash, first_filename, source_company, source_user, status, created_at)
+            SELECT file_hash, saved_filename, company_id, username, 'Uploaded', created_at
+            FROM upload_attempts
+            WHERE status = 'Uploaded' AND file_hash != ''
+            """
+        )
+
+        for folder, status_label in folder_map:
+            if not folder.exists():
+                continue
+            for p in folder.iterdir():
+                if not p.is_file():
+                    continue
+                try:
+                    fhash = _sha256_path(p)
+                except OSError:
+                    continue
+                mtime = datetime.fromtimestamp(p.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S")
+                comp = _extract_company_from_filename(p.name)
+                usr = _extract_user_from_filename(p.name)
+
+                # Any file in processed/ (even non-PORTAL_ legacy/email files) is globally extracted
+                if status_label == "Uploaded" and fhash:
+                    cur.execute(
+                        """
+                        INSERT OR IGNORE INTO global_invoice_hashes
+                            (file_hash, first_filename, source_company, source_user, status, created_at)
+                        VALUES (?, ?, ?, ?, 'Uploaded', ?)
+                        """,
+                        (fhash, p.name, comp, usr, mtime),
+                    )
+
+                if p.name.startswith("PORTAL_"):
+                    cur.execute("SELECT 1 FROM upload_attempts WHERE saved_filename = ?", (p.name,))
+                    if not cur.fetchone():
+                        processed_at = mtime if status_label in ("Uploaded", "Failed", "Duplicate") else ""
+                        cur.execute(
+                            """
+                            INSERT OR IGNORE INTO upload_attempts
+                                (company_id, username, saved_filename, orig_filename, file_hash, status, created_at, processed_at)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                            """,
+                            (
+                                comp,
+                                usr,
+                                p.name,
+                                _strip_portal_prefix(p.name),
+                                fhash,
+                                status_label,
+                                mtime,
+                                processed_at,
+                            ),
+                        )
         conn.commit()
     finally:
         conn.close()
@@ -422,10 +464,15 @@ def _file_belongs_to_scope(filename: str, username: str, role: str, company_id: 
 
 
 def _save_uploaded_files_with_dup_check(files, username: str, company_id: str):
+    """
+    Global content-based (SHA-256) duplicate detection across ALL users, companies, and roles.
+    - Failed invoices are NOT treated as duplicates, so retries are allowed.
+    - Uploaded or in-progress (Remaining) invoices across ANY company trigger immediate Duplicate.
+    - Uses BEGIN IMMEDIATE to prevent concurrent uploads of the same file from bypassing detection.
+    """
     _init_users_db()
-    _backfill_upload_attempts_from_disk()
+    _backfill_global_hashes_and_attempts()
 
-    # Pre-read each file once so hashing and saving always use the exact same bytes
     prepared = []
     for f in files:
         if hasattr(f, "seek"):
@@ -443,20 +490,23 @@ def _save_uploaded_files_with_dup_check(files, username: str, company_id: str):
     try:
         conn.isolation_level = None
         cur = conn.cursor()
-        # Atomic lock prevents two identical concurrent uploads from both passing as new
         cur.execute("BEGIN IMMEDIATE")
 
+        # 1. All globally extracted invoice hashes (all companies, all roles, legacy + new)
+        cur.execute("SELECT file_hash FROM global_invoice_hashes WHERE file_hash != ''")
+        global_hashes = {r[0] for r in cur.fetchall() if r[0]}
+
+        # 2. All currently in-progress ('Remaining') or already 'Uploaded' attempts globally
         cur.execute(
-            "SELECT file_hash FROM upload_attempts WHERE company_id = ? AND status IN ('Uploaded', 'Remaining') AND file_hash != ''",
-            (company_id,),
+            "SELECT file_hash FROM upload_attempts WHERE status IN ('Uploaded', 'Remaining') AND file_hash != ''"
         )
-        existing_hashes = {r[0] for r in cur.fetchall() if r[0]}
+        global_hashes |= {r[0] for r in cur.fetchall() if r[0]}
 
         for orig_name, raw_bytes, file_hash in prepared:
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")[:18]
             safe_name = f"PORTAL_{company_id}_{username}_{timestamp}_{orig_name}"
 
-            if file_hash in existing_hashes:
+            if file_hash in global_hashes:
                 status = "Duplicate"
                 save_path = SKIPPED_DIR / safe_name
                 processed_at = now_str
@@ -466,7 +516,7 @@ def _save_uploaded_files_with_dup_check(files, username: str, company_id: str):
                 save_path = BASE_INCOMING / safe_name
                 processed_at = ""
                 uploaded_count += 1
-                existing_hashes.add(file_hash)
+                global_hashes.add(file_hash)
 
             with open(save_path, "wb") as dest:
                 dest.write(raw_bytes)
@@ -495,7 +545,7 @@ def _save_uploaded_files_with_dup_check(files, username: str, company_id: str):
 
 def _build_portal_status(username: str, role: str, company_id: str):
     _init_users_db()
-    _backfill_upload_attempts_from_disk()
+    _backfill_global_hashes_and_attempts()
 
     db_records = _get_saved_db_records()
     saved_names_lower = {n.lower() for n, _ in db_records}
@@ -505,7 +555,6 @@ def _build_portal_status(username: str, role: str, company_id: str):
         else set()
     )
 
-    # 1. Database is the primary source of truth (never loses history)
     conn = _get_conn()
     cur = conn.cursor()
     cur.execute(
@@ -530,12 +579,15 @@ def _build_portal_status(username: str, role: str, company_id: str):
             "locked": st in ("Duplicate", "Uploaded"),
         }
 
-    # 2. Only transition Remaining -> Uploaded/Failed/Duplicate from live folder state
     folder_map = [
         (PROCESSED_DIR, "Uploaded", "uploaded"),
+        (LEGACY_PROCESSED_DIR, "Uploaded", "uploaded"),
         (SKIPPED_DIR, "Duplicate", "failed"),
+        (LEGACY_SKIPPED_DIR, "Duplicate", "failed"),
         (FAILED_DIR, "Failed", "failed"),
+        (LEGACY_FAILED_DIR, "Failed", "failed"),
         (NEEDS_PW_DIR, "Failed", "failed"),
+        (LEGACY_NEEDS_PW_DIR, "Failed", "failed"),
         (BASE_INCOMING, "Remaining", "remaining"),
     ]
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -551,7 +603,7 @@ def _build_portal_status(username: str, role: str, company_id: str):
             key = file_path.name.lower()
             existing = records_by_name.get(key)
             if existing and existing.get("locked"):
-                continue  # Never overwrite Duplicate or Uploaded
+                continue
 
             final_status, final_class = status_label, css_class
             if folder == BASE_INCOMING:
@@ -997,7 +1049,17 @@ def company_download_invoice(request):
     if not _file_belongs_to_scope(filename, username, role, company_id):
         return JsonResponse({"error": "forbidden"}, status=403)
 
-    for folder in (BASE_INCOMING, PROCESSED_DIR, SKIPPED_DIR, FAILED_DIR, NEEDS_PW_DIR):
+    for folder in (
+        BASE_INCOMING,
+        PROCESSED_DIR,
+        LEGACY_PROCESSED_DIR,
+        SKIPPED_DIR,
+        LEGACY_SKIPPED_DIR,
+        FAILED_DIR,
+        LEGACY_FAILED_DIR,
+        NEEDS_PW_DIR,
+        LEGACY_NEEDS_PW_DIR,
+    ):
         target = folder / filename
         if target.exists() and target.is_file():
             return FileResponse(open(target, "rb"), as_attachment=True, filename=filename)
@@ -1065,7 +1127,17 @@ def customer_delete_invoice(request):
         return JsonResponse({"ok": False, "error": "forbidden"}, status=403)
 
     deleted_any = False
-    for folder in (BASE_INCOMING, PROCESSED_DIR, SKIPPED_DIR, FAILED_DIR, NEEDS_PW_DIR):
+    for folder in (
+        BASE_INCOMING,
+        PROCESSED_DIR,
+        LEGACY_PROCESSED_DIR,
+        SKIPPED_DIR,
+        LEGACY_SKIPPED_DIR,
+        FAILED_DIR,
+        LEGACY_FAILED_DIR,
+        NEEDS_PW_DIR,
+        LEGACY_NEEDS_PW_DIR,
+    ):
         target = folder / filename
         if target.exists() and target.is_file():
             target.unlink()
