@@ -558,13 +558,13 @@ def _build_portal_status(username: str, role: str, company_id: str):
     conn = _get_conn()
     cur = conn.cursor()
     cur.execute(
-        "SELECT saved_filename, company_id, username, status, created_at, COALESCE(processed_at, '') FROM upload_attempts ORDER BY id DESC"
+        "SELECT saved_filename, company_id, username, status, created_at, COALESCE(processed_at, ''), COALESCE(failure_reason, '') FROM upload_attempts ORDER BY id DESC"
     )
     attempt_rows = cur.fetchall()
     conn.close()
 
     records_by_name = {}
-    for saved_name, comp, u, st, created_at, processed_at in attempt_rows:
+    for saved_name, comp, u, st, created_at, processed_at, failure_reason in attempt_rows:
         if not _file_belongs_to_scope(saved_name, username, role, company_id):
             continue
         css = "uploaded" if st == "Uploaded" else ("remaining" if st == "Remaining" else "failed")
@@ -576,6 +576,7 @@ def _build_portal_status(username: str, role: str, company_id: str):
             "status_class": css,
             "updated": created_at,
             "processed_at": processed_at,
+            "failure_reason": failure_reason,
             "locked": st in ("Duplicate", "Uploaded"),
         }
 

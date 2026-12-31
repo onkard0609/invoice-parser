@@ -221,10 +221,14 @@
         const safeStatus = escapeHtml(item.status);
         const safeClass = escapeHtml(item.status_class);
         const safeUpdated = escapeHtml(item.updated);
+        const safeReason = item.failure_reason ? escapeHtml(item.failure_reason) : '';
+        const reasonHtml = (item.status === 'Failed' && safeReason)
+          ? `<div style="font-size:11px;color:var(--red);margin-top:4px;max-width:260px;word-break:break-word;">${safeReason}</div>`
+          : '';
         return `
           <tr>
             <td>${safeName}</td>
-            <td><span class="badge ${safeClass}">${safeStatus}</span></td>
+            <td><span class="badge ${safeClass}">${safeStatus}</span>${reasonHtml}</td>
             <td>${safeUpdated}</td>
             <td><button type="button" class="btn-del" onclick='deleteInvoice(${safeJsName})'>Delete</button></td>
           </tr>
